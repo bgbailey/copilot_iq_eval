@@ -4,7 +4,7 @@ Reproducible evaluation harness for **Microsoft 365 Copilot Chat**, **Fabric IQ*
 
 `cfeval` sends versioned golden test sets (`version: 2`), grades answers with deterministic unit-aware and structured assertions (`scalar`, `ranked_list`, `set`, `table`, `record`, `direction`, `citation_only`, `abstention`), correlates Fabric Workspace Monitoring (`SemanticModelLogs`) engine DAX queries, computes multi-trial reliability (`pass@1`, observed all-attempt pass rate, `pass^k`, Wilson 95% CI, completeness-checked paired McNemar `p`), and emits HTML/JUnit/JSONL scorecards plus idempotent Fabric Eventhouse telemetry.
 
-![Simplified architecture](docs/architecture/simplified-architecture.svg)
+![Copilot × Fabric IQ evaluation architecture](docs/architecture/simplified-architecture.png)
 
 > Community accelerator released under the [MIT License](LICENSE). Provided as-is; not an official Microsoft product. Review [Platform Status](docs/reference/platform-status.md), [Cost & Limits](docs/get-started/cost-and-limits.md), [Threat Model](docs/responsible-use/threat-model.md), and [Transparency FAQ](TRANSPARENCY_FAQ.md) before running in a live demo tenant. Never delete Fabric workspaces during demo or test cleanup—pause capacities via bounded leases instead.
 
@@ -28,6 +28,8 @@ python -m cfeval run --target transcript-import --transcript samples/contoso/tra
 ## 3-Stage Adoption Path ("Crawl → Walk → Run")
 
 Reuse the same Contoso golden questions across three independent maturity stages (start offline, adopt only what you need):
+
+![Three-stage evaluation journey on Microsoft Fabric](docs/architecture/adoption-stages.png)
 
 | Stage | Canonical Notebook | What You Run & Prove |
 |---|---|---|

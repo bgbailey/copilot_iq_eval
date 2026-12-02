@@ -2,9 +2,9 @@
 
 `cfeval` evaluates analytical and workplace answers across Microsoft 365 Copilot Chat, Fabric IQ, and Work IQ by separating **target execution**, **independent telemetry collection**, and **deterministic multi-layer scoring**. Rather than trusting prose fluency or surface citations alone, the harness checks whether the returned value matches ground truth, whether citations point to certified artifacts, and—when Fabric Workspace Monitoring is enabled—whether the semantic model engine actually ran clean DAX against the expected model.
 
-![Simplified architecture](../architecture/simplified-architecture.svg)
+![Copilot × Fabric IQ evaluation architecture](../architecture/simplified-architecture.png)
 
-*(See [Architecture Assets](../architecture/README.md) for PNG and SVG diagram sources.)*
+*(See [Architecture Assets](../architecture/README.md) for PNG exports and editable `.drawio` sources with embedded official Microsoft icons.)*
 
 ## End-to-End Pipeline
 

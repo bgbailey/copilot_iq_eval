@@ -6,6 +6,8 @@ This scripted walkthrough presents the **3-Stage Customer Maturity Narrative ("C
 
 ## 3-Stage Demo Progression ("Crawl → Walk → Run")
 
+![Three-stage evaluation journey on Microsoft Fabric](../architecture/adoption-stages.png)
+
 | Stage | Notebook | What It Proves | Infrastructure Needed |
 |---|---|---|---|
 | **00 Offline Quickstart** | [`notebooks/00_offline_quickstart.ipynb`](../../notebooks/00_offline_quickstart.ipynb) | Simulated `untuned` vs `tuned` grading, paired McNemar stats, and single-file HTML5 report in 60 seconds. | Local Python only (`--mock`). |
