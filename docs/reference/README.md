@@ -16,7 +16,7 @@ The files in this directory provide authoritative CLI, schema, exit-code, platfo
 | Document | Contents |
 |---|---|
 | [CLI Exit Codes](exit-codes.md) | Deterministic exit code contract (`0` pass, `1` failure/regression, `2` gate threshold failed, `3` inconclusive/error evidence, `4` configuration/usage error). |
-| [Platform Status](platform-status.md) | GA vs. Preview matrix (**Last verified: 2026-11-13**) with Microsoft Learn links (`R1`–`R17`) covering M365 Copilot Chat API, Fabric IQ, Workspace Monitoring, Evaluations CLI, and Microsoft Foundry. |
+| [Platform Status](platform-status.md) | GA vs. Preview matrix (**Last verified: 2026-12-02**) with Microsoft Learn links (`R1`–`R17`) covering GA Fabric Apps (`@microsoft/rayfin`), GA Fabric IQ MCP, the 6-item Fabric IQ workload, M365 Copilot Chat API, Work IQ Chat REST, Workspace Monitoring, Evaluations CLI (`1.19.0`), and Microsoft Foundry. |
 | [Glossary](glossary.md) | Mapping between `cfeval` telemetry terms (`golden set`, `question`, `check`, `reference_dax`, `fabric-native`, `foundry`) and Microsoft's published evaluation vocabulary (`test set`, `test case`, `prompt`, `assertion`, `grader`, `quality signal`, `grounding data`). |
 
 ## Regenerating Reference Docs

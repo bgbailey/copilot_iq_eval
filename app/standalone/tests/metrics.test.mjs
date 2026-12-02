@@ -7,6 +7,7 @@ import {
   answerObservations,
   askTimeline,
   backendAgreement,
+  compareRuns,
   failureReasons,
   kpis,
   latencyBreakdown,
@@ -15,11 +16,13 @@ import {
   latestRuns,
   mcnemarExactP,
   modelScore,
+  observedAllPassRate,
   passAtK,
   passPowK,
   percentile,
   questionStats,
   resultVerdict,
+  routingEvidenceCounts,
   routingMatrix,
   runCoverage,
   runSeries,
@@ -511,5 +514,198 @@ test('runSummaries collapses paired multi-backend trials on all-backends lens an
     ['r-chat', 'r-da', 'r-mcp', 'r-tx'],
   );
   assert.equal(liveOnly.results.length, 4);
+});
+
+test('observedAllPassRate distinguishes empirical all-attempt pass share from passPowK and populates kpis', () => {
+  assert.equal(observedAllPassRate([]), null);
+
+  // Q01 passes 3/3, Q02 passes 2/3 -> observedAllPassRate = 1/2 = 0.5, whereas passPowK = (1 + 8/27)/2 = 0.6481...
+  const rows = [
+    makeResult({ runId: 'run-k3', askId: 'q1-1', questionId: 'Q01', attempt: 1, verdict: 'PASS' }),
+    makeResult({ runId: 'run-k3', askId: 'q1-2', questionId: 'Q01', attempt: 2, verdict: 'PASS' }),
+    makeResult({ runId: 'run-k3', askId: 'q1-3', questionId: 'Q01', attempt: 3, verdict: 'PASS' }),
+    makeResult({ runId: 'run-k3', askId: 'q2-1', questionId: 'Q02', attempt: 1, verdict: 'PASS' }),
+    makeResult({ runId: 'run-k3', askId: 'q2-2', questionId: 'Q02', attempt: 2, verdict: 'PASS' }),
+    makeResult({ runId: 'run-k3', askId: 'q2-3', questionId: 'Q02', attempt: 3, verdict: 'FAIL', valueScore: 0 }),
+  ];
+
+  assertClose(observedAllPassRate(rows), 0.5, 1e-12);
+  const k = kpis(rows, true);
+  assertClose(k.passRate, 5 / 6, 1e-12);
+  assertClose(k.passAt1, (1 + 2 / 3) / 2, 1e-12);
+  assertClose(k.observedAllPassRate, 0.5, 1e-12);
+  const [wLow, wHigh] = wilsonInterval(5, 6);
+  assertClose(k.wilsonLow, wLow, 1e-12);
+  assertClose(k.wilsonHigh, wHigh, 1e-12);
+  assert.equal(k.routingEvidence['engine+citations'], 6);
+
+  // Incomplete kpis withhold accuracy/Wilson/passAt1/observedAllPassRate while keeping routingEvidence observable.
+  const incompleteK = kpis(rows, false);
+  assert.equal(incompleteK.passRate, null);
+  assert.equal(incompleteK.wilsonLow, null);
+  assert.equal(incompleteK.wilsonHigh, null);
+  assert.equal(incompleteK.passAt1, null);
+  assert.equal(incompleteK.observedAllPassRate, null);
+  assert.equal(incompleteK.routingEvidence.total, 6);
+});
+
+test('routingEvidenceCounts aggregates v2 tiers and maps legacy traceStatus rows cleanly', () => {
+  const rows = [
+    makeResult({ askId: 'a1', routingEvidence: 'engine+citations', traceStatus: 'observed' }),
+    makeResult({ askId: 'a2', routingEvidence: 'tool_call', traceStatus: 'disabled' }),
+    makeResult({ askId: 'a3', routingEvidence: 'citations-only', traceStatus: 'disabled' }),
+    makeResult({ askId: 'a4', routingEvidence: 'unverified', traceStatus: 'pending', powerBiCited: 0, citedArtifacts: '' }),
+    makeResult({ askId: 'a5', routingEvidence: null, traceStatus: 'observed' }),
+    makeResult({ askId: 'a6', routingEvidence: null, traceStatus: 'complete' }),
+    makeResult({ askId: 'a7', routingEvidence: null, traceStatus: 'disabled', powerBiCited: 1 }),
+    makeResult({ askId: 'a8', routingEvidence: null, traceStatus: 'pending', powerBiCited: 0, citedArtifacts: '' }),
+    makeResult({ askId: 'a9', routingEvidence: 'engine-only', traceStatus: 'observed', powerBiCited: 0 }),
+  ];
+
+  const counts = routingEvidenceCounts(rows);
+  assert.deepEqual(counts, {
+    'engine+citations': 4, // a1 + legacy a5 + legacy a6 + engine-only a9
+    tool_call: 1,
+    'citations-only': 2, // a3 + legacy disabled a7
+    unverified: 2, // a4 + legacy pending a8
+    total: 9,
+  });
+});
+
+test('compareRuns enforces completeness, computes paired metrics strictly over shared IDs, and sets gateVerdict', () => {
+  // Baseline: Q01 PASS, Q02 FAIL, Q03 FAIL, Q04 PASS (50% overall)
+  // Candidate drops Q02 (which failed in baseline!) and passes Q01, Q03, Q04 (100% of executed candidate asks,
+  // but strictly over shared [Q01, Q03, Q04]: baseline 2/3 -> candidate 3/3 = +1/3 lift, and gateVerdict MUST be INCOMPLETE).
+  const baseline = [
+    makeResult({ runId: 'base', askId: 'b-1', questionId: 'Q01', verdict: 'PASS', extractedValue: 100 }),
+    makeResult({ runId: 'base', askId: 'b-2', questionId: 'Q02', verdict: 'FAIL', valueScore: 0, extractedValue: 80 }),
+    makeResult({ runId: 'base', askId: 'b-3', questionId: 'Q03', verdict: 'FAIL', valueScore: 0, extractedValue: 90 }),
+    makeResult({ runId: 'base', askId: 'b-4', questionId: 'Q04', verdict: 'PASS', extractedValue: 200 }),
+  ];
+  const incompleteCandidate = [
+    makeResult({ runId: 'cand', askId: 'c-1', questionId: 'Q01', verdict: 'PASS', extractedValue: 100 }),
+    makeResult({ runId: 'cand', askId: 'c-3', questionId: 'Q03', verdict: 'PASS', extractedValue: 95 }),
+    makeResult({ runId: 'cand', askId: 'c-4', questionId: 'Q04', verdict: 'PASS', extractedValue: 200 }),
+  ];
+
+  const inc = compareRuns(baseline, incompleteCandidate);
+  assert.equal(inc.complete, false);
+  assert.equal(inc.gateVerdict, 'INCOMPLETE');
+  assert.deepEqual(inc.baselineQuestionIds, ['Q01', 'Q02', 'Q03', 'Q04']);
+  assert.deepEqual(inc.candidateQuestionIds, ['Q01', 'Q03', 'Q04']);
+  assert.deepEqual(inc.sharedQuestionIds, ['Q01', 'Q03', 'Q04']);
+  assert.deepEqual(inc.missingInCandidate, ['Q02']);
+  assert.deepEqual(inc.missingInBaseline, []);
+  // Paired baseline is strictly 2/3 (NOT 2/4), so lift is 1/3 (NOT 1/2)!
+  assertClose(inc.pairedBaselinePassRate, 2 / 3, 1e-12);
+  assertClose(inc.pairedCandidatePassRate, 1.0, 1e-12);
+  assertClose(inc.pairedDeltaPassRate, 1 / 3, 1e-12);
+  assert.deepEqual(inc.improvements, ['Q03']);
+  assert.deepEqual(inc.regressions, []);
+  const q02Row = inc.rows.find((r) => r.questionId === 'Q02');
+  assert.equal(q02Row?.status, 'missing-in-candidate');
+  assert.equal(q02Row?.candidateVerdict, 'MISSING');
+
+  // Complete improvement across 8 questions: baseline 2/8 -> candidate 8/8 (6 improvements, 0 regressions -> mcnemarP = 0.03125 < 0.05)
+  const fullBase = Array.from({ length: 8 }, (_, idx) => {
+    const qid = `Q0${idx + 1}`;
+    const pass = idx < 2;
+    return makeResult({ runId: 'b8', askId: `b8-${qid}`, questionId: qid, verdict: pass ? 'PASS' : 'FAIL', valueScore: pass ? 1 : 0 });
+  });
+  const fullCand = Array.from({ length: 8 }, (_, idx) => {
+    const qid = `Q0${idx + 1}`;
+    return makeResult({ runId: 'c8', askId: `c8-${qid}`, questionId: qid, verdict: 'PASS', valueScore: 1 });
+  });
+  const passCmp = compareRuns(fullBase, fullCand);
+  assert.equal(passCmp.complete, true);
+  assert.equal(passCmp.gateVerdict, 'PASS');
+  assert.equal(passCmp.improvements.length, 6);
+  assert.equal(passCmp.regressions.length, 0);
+  assertClose(passCmp.mcnemarP, 0.03125, 1e-12);
+  assert.equal(passCmp.significant, true);
+  assertClose(passCmp.pairedDeltaPassRate, 0.75, 1e-12);
+
+  // Any regression triggers FAIL even if candidate pass rate is >= 85% (e.g., 7/8 = 87.5% with Q01 regressed).
+  const regressedCand = fullCand.map((r) => (r.questionId === 'Q01' ? { ...r, verdict: 'FAIL', valueScore: 0 } : r));
+  const failReg = compareRuns(fullBase, regressedCand);
+  assert.equal(failReg.complete, true);
+  assert.equal(failReg.gateVerdict, 'FAIL');
+  assert.deepEqual(failReg.regressions, ['Q01']);
+  assert.equal(failReg.rows.find((r) => r.questionId === 'Q01')?.status, 'regressed');
+
+  // Roster-based completeness check detects questions missing from candidate even when missing from baseline results too.
+  const roster = [makeQuestion({ runId: 'b8', questionId: 'Q01' }), makeQuestion({ runId: 'b8', questionId: 'Q99' })];
+  const rosterCmp = compareRuns([fullBase[0]], [fullCand[0]], roster, roster);
+  assert.equal(rosterCmp.complete, false);
+  assert.equal(rosterCmp.gateVerdict, 'INCOMPLETE');
+  assert.deepEqual(rosterCmp.missingInCandidate, ['Q99']);
+  assert.deepEqual(rosterCmp.missingInBaseline, ['Q99']);
+
+  // Planned-attempt completeness: 1 passing attempt in a plannedAttempts: 2 run MUST mark INCOMPLETE.
+  const twoTryBase = [
+    makeResult({ runId: 'b2', askId: 'b2-Q01-1', questionId: 'Q01', attempt: 1, verdict: 'PASS' }),
+    makeResult({ runId: 'b2', askId: 'b2-Q01-2', questionId: 'Q01', attempt: 2, verdict: 'PASS' }),
+  ];
+  const oneTryCand = [
+    makeResult({ runId: 'c2', askId: 'c2-Q01-1', questionId: 'Q01', attempt: 1, verdict: 'PASS' }),
+  ];
+  const incAttempts = compareRuns(twoTryBase, oneTryCand, undefined, undefined, { plannedAttempts: 2 });
+  assert.equal(incAttempts.plannedAttempts, 2);
+  assert.equal(incAttempts.complete, false);
+  assert.deepEqual(incAttempts.incompleteInCandidate, ['Q01']);
+  assert.deepEqual(incAttempts.incompleteInBaseline, []);
+  assert.equal(incAttempts.gateVerdict, 'INCOMPLETE');
+  assert.equal(incAttempts.rows[0].baselineAttempts, 2);
+  assert.equal(incAttempts.rows[0].candidateAttempts, 1);
+  assert.equal(incAttempts.rows[0].incompleteAttempts, true);
+
+  // When candidate has both planned attempts passing, completeness and gateVerdict PASS.
+  const twoTryCand = [
+    makeResult({ runId: 'c2', askId: 'c2-Q01-1', questionId: 'Q01', attempt: 1, verdict: 'PASS' }),
+    makeResult({ runId: 'c2', askId: 'c2-Q01-2', questionId: 'Q01', attempt: 2, verdict: 'PASS' }),
+  ];
+  const completeAttempts = compareRuns(twoTryBase, twoTryCand, undefined, undefined, { plannedAttempts: 2 });
+  assert.equal(completeAttempts.complete, true);
+  assert.deepEqual(completeAttempts.incompleteInCandidate, []);
+  assert.deepEqual(completeAttempts.incompleteInBaseline, []);
+  assert.equal(completeAttempts.gateVerdict, 'PASS');
+  assert.equal(completeAttempts.rows[0].incompleteAttempts, false);
+});
+
+test('selectView supports target and runId filters while exposing availableTargets and availableRuns', () => {
+  const r1 = makeRun({ runId: 'run-chat-1', runName: 'Chat baseline', target: 'copilot-chat', surface: 'copilot-chat-api', questionCount: 1, askCount: 1 });
+  const r2 = makeRun({ runId: 'run-mcp-1', runName: 'MCP tuned', target: 'mcp-agent', surface: 'mcp-agent', questionCount: 1, askCount: 1, startedUtc: new Date('2026-11-02T10:00:00Z') });
+  const r3 = makeRun({ runId: 'run-mcp-2', runName: 'MCP verify', target: 'mcp-agent', surface: 'mcp-agent', questionCount: 1, askCount: 1, startedUtc: new Date('2026-11-03T10:00:00Z') });
+  const data = {
+    runs: [r1, r2, r3],
+    questions: [
+      makeQuestion({ runId: 'run-chat-1', questionId: 'Q01' }),
+      makeQuestion({ runId: 'run-mcp-1', questionId: 'Q01' }),
+      makeQuestion({ runId: 'run-mcp-2', questionId: 'Q01' }),
+    ],
+    results: [
+      makeResult({ runId: 'run-chat-1', askId: 'a-chat', questionId: 'Q01', askStartUtc: new Date('2026-11-01T10:01:00Z') }),
+      makeResult({ runId: 'run-mcp-1', askId: 'a-mcp-1', questionId: 'Q01', askStartUtc: new Date('2026-11-02T10:01:00Z') }),
+      makeResult({ runId: 'run-mcp-2', askId: 'a-mcp-2', questionId: 'Q01', askStartUtc: new Date('2026-11-03T10:01:00Z') }),
+    ],
+    queries: [],
+    events: [],
+    source: 'sample',
+    loadedAt: new Date('2026-11-04T00:00:00Z'),
+    truncated: false,
+  };
+
+  const byTarget = selectView(data, { target: 'mcp-agent', backend: 'all', sinceDays: 30 });
+  assert.deepEqual(byTarget.availableTargets, ['copilot-chat', 'mcp-agent']);
+  assert.deepEqual(byTarget.availableRuns.map((r) => r.runId), ['run-mcp-2', 'run-mcp-1']);
+  assert.deepEqual(byTarget.runs.map((r) => r.runId), ['run-mcp-2', 'run-mcp-1']);
+  assert.equal(byTarget.results.length, 2);
+
+  const bySingleRun = selectView(data, { target: 'mcp-agent', runId: 'run-mcp-1', backend: 'all', sinceDays: 30 });
+  assert.deepEqual(bySingleRun.availableRuns.map((r) => r.runId), ['run-mcp-2', 'run-mcp-1']);
+  assert.deepEqual(bySingleRun.runs.map((r) => r.runId), ['run-mcp-1']);
+  assert.equal(bySingleRun.results.length, 1);
+  assert.equal(bySingleRun.results[0].askId, 'a-mcp-1');
+  assert.equal(bySingleRun.incomplete, false);
 });
 

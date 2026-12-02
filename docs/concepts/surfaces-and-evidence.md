@@ -9,9 +9,9 @@ Different Copilot and agent surfaces expose different levels of grounding teleme
 
 | Target (`--target`) | Typical `surface` | How Answers Are Collected | Primary Use Case |
 |---|---|---|---|
-| `copilot-chat` | `fabric-iq` or `work-iq` | Microsoft 365 Copilot Chat API (`beta/copilot/conversations`) under a delegated test user | End-to-end M365 Copilot grounding against Power BI reports, semantic models, OneDrive, SharePoint, Teams, and Exchange. |
-| `fabric-data-agent` | `fabric-iq` | Fabric Data Agent REST query endpoint | Direct semantic model / lakehouse Q&A evaluation prior to M365 chat orchestration. |
-| `mcp-agent` | `mcp` | OpenAI-compatible chat completions loop connected to an MCP tool server | Evaluating custom BI or enterprise MCP servers (`tool_call` inspection). |
+| `copilot-chat` | `fabric-iq` or `work-iq` | Microsoft 365 Copilot Chat API (`beta/copilot/conversations`) under a delegated test user (alongside emerging Work IQ Chat REST at `workiq.svc.cloud.microsoft/rest/beta/conversations`, `WorkIQAgent.Ask`) | End-to-end M365 Copilot grounding against Power BI reports, semantic models, OneDrive, SharePoint, Teams, and Exchange. |
+| `fabric-data-agent` | `fabric-iq` | Fabric Data Agent REST query endpoint (default Advanced NL2SQL, 1,000-row preview, Agent Builder, native App Insights / Foundry traces) | Direct semantic model / lakehouse Q&A evaluation prior to M365 chat orchestration. |
+| `mcp-agent` | `mcp` | OpenAI-compatible chat completions loop connected to the **GA Fabric IQ MCP Server** (`https://fabriciq.svc.cloud.microsoft/v1/mcp/fabriciq`, `X-Variants: Fabric.Routing.FabricIQ.V2`, 6 tools; no NL answering endpoint) or any custom MCP tool server | Evaluating Fabric IQ MCP control arms (`notebooks/02_stage2_ai_readiness_tuning.ipynb`) or custom BI/Ontology MCP servers (`tool_call` inspection). |
 | `transcript-import` | Any | Local `.jsonl` or `.csv` file of pre-recorded Q&A turns | Offline scoring of pilot logs, human captures, or third-party assistants. |
 | `--mock` | `fabric-iq` / `work-iq` | Deterministic local simulator (`tuned` and `untuned` profiles) | Zero-credential onboarding, CI smoke tests, and notebook walkthroughs. |
 

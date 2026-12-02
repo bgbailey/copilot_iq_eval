@@ -60,5 +60,5 @@ python -m cfeval run `
 ## Next Steps
 
 - Prepare semantic models and Eventhouse tables in [Fabric Workspace Setup](../how-to/fabric-setup.md).
-- Author golden questions tailored to your own business models in [Author Golden Sets](../how-to/author-golden-sets.md).
-- Diagnose auth, throttling, or correlation lag in [Troubleshooting](../how-to/troubleshooting.md).
+- Author golden questions tailored to your own business models in [Author a Golden Set](../how-to/author-a-golden-set.md).
+- Diagnose auth, throttling, or correlation lag in [Troubleshoot](../how-to/troubleshoot.md).

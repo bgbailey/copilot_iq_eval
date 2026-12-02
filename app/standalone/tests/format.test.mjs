@@ -3,8 +3,11 @@ import test from 'node:test';
 
 import {
   backendLabel,
+  caseTypeLabel,
   dateTime,
   duration,
+  formatExpected,
+  matchKindLabel,
   num,
   pct,
   routingEvidenceLabel,
@@ -12,6 +15,7 @@ import {
   stripFences,
   targetLabel,
   truncate,
+  wilsonRange,
 } from '../../overlay/src/eval/format.ts';
 
 test('backendLabel maps built-in and Foundry backends cleanly', () => {
@@ -73,4 +77,27 @@ test('numeric, duration, date, and text helpers handle nulls and boundaries', ()
   assert.equal(truncate('short', 10), 'short');
   assert.equal(truncate('abcdefghij', 6), 'abcde…');
   assert.equal(stripFences('```json\n{"value": 42}\n```'), '{"value": 42}');
+});
+
+test('formatExpected renders scalar values and non-scalar v2 case expectations without falling back to dash', () => {
+  assert.equal(
+    formatExpected({ expectedValue: 12840000, caseType: 'scalar' }, { expectedAnswer: '$12.84M', caseType: 'scalar' }),
+    '12,840,000',
+  );
+  assert.equal(
+    formatExpected({ expectedValue: null, caseType: 'ranked_list' }, { expectedAnswer: '1. West ($4.2M), 2. East ($3.8M)', caseType: 'ranked_list' }),
+    '1. West ($4.2M), 2. East ($3.8M)',
+  );
+  for (const ct of ['ranked_list', 'set', 'table', 'record', 'direction', 'abstention', 'facts']) {
+    const rendered = formatExpected({ expectedValue: null, caseType: ct }, { expectedAnswer: '', caseType: ct });
+    assert.notEqual(rendered, '–', `Non-scalar ${ct} must not render dash`);
+    assert.match(rendered, /expectation/);
+  }
+  assert.equal(caseTypeLabel('abstention'), 'Abstention');
+  assert.equal(caseTypeLabel('ranked_list'), 'Ranked list');
+  assert.equal(matchKindLabel('within_tolerance'), 'Within tolerance');
+  assert.equal(matchKindLabel('exact_match'), 'Exact match');
+  assert.equal(routingEvidenceLabel('engine-only'), 'Engine only (DAX)');
+  assert.equal(wilsonRange(0.6756, 1.0), '68%–100%');
+  assert.equal(wilsonRange(null, 1.0), '–');
 });

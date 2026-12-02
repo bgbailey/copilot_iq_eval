@@ -1,0 +1,38 @@
+{
+  "schemaVersion": "1.7.0",
+  "items": [
+    {
+      "prompt": "What was gross revenue in FY2025 in the Sales Analytics report?",
+      "expected_response": "$12.84M",
+      "evaluators_mode": "replace",
+      "evaluators": {
+        "cfeval_deterministic": {
+          "threshold": 1,
+          "options": {
+            "expected_value": 12840000,
+            "unit": "currency",
+            "rel_tol": 0.005,
+            "expected_artifact": "Sales Analytics",
+            "decoys": "Sandbox Sales;Legacy Sales Copy"
+          }
+        }
+      }
+    },
+    {
+      "prompt": "What was net margin in FY2025?",
+      "expected_response": "18.4%",
+      "evaluators_mode": "replace",
+      "evaluators": {
+        "cfeval_deterministic": {
+          "threshold": 1,
+          "options": {
+            "expected_value": 0.184,
+            "unit": "percent",
+            "rel_tol": 0.01,
+            "expected_artifact": "Finance Margin"
+          }
+        }
+      }
+    }
+  ]
+}

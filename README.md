@@ -1,12 +1,12 @@
 # Copilot × IQ Evaluation Harness (`cfeval`)
 
-Reproducible evaluation harness for **Microsoft 365 Copilot Chat**, **Fabric IQ** semantic models, **Work IQ** workplace grounding, **Fabric IQ MCP**, and **imported transcripts**.
+Reproducible evaluation harness for **Microsoft 365 Copilot Chat**, **Fabric IQ** semantic models, **Work IQ** workplace grounding, **Fabric IQ MCP** (GA), and **imported transcripts**.
 
-`cfeval` sends versioned golden test sets (`version: 2`), grades answers with deterministic unit-aware and structured assertions (`scalar`, `ranked_list`, `set`, `table`, `record`, `direction`, `citation_only`, `abstention`), correlates Fabric Workspace Monitoring (`SemanticModelLogs`) engine DAX queries, computes multi-trial reliability (`pass@1`, `pass^k`, Wilson 95% CI, exact paired McNemar `p`), and emits HTML/JUnit/JSONL scorecards plus idempotent Fabric Eventhouse telemetry.
+`cfeval` sends versioned golden test sets (`version: 2`), grades answers with deterministic unit-aware and structured assertions (`scalar`, `ranked_list`, `set`, `table`, `record`, `direction`, `citation_only`, `abstention`), correlates Fabric Workspace Monitoring (`SemanticModelLogs`) engine DAX queries, computes multi-trial reliability (`pass@1`, observed all-attempt pass rate, `pass^k`, Wilson 95% CI, completeness-checked paired McNemar `p`), and emits HTML/JUnit/JSONL scorecards plus idempotent Fabric Eventhouse telemetry.
 
 ![Simplified architecture](docs/architecture/simplified-architecture.svg)
 
-> Community accelerator released under the [MIT License](LICENSE). Provided as-is; not an official Microsoft product. Review [Platform Status](docs/reference/platform-status.md), [Cost & Limits](docs/get-started/cost-and-limits.md), [Threat Model](docs/responsible-use/threat-model.md), and [Transparency FAQ](TRANSPARENCY_FAQ.md) before running in a live demo tenant.
+> Community accelerator released under the [MIT License](LICENSE). Provided as-is; not an official Microsoft product. Review [Platform Status](docs/reference/platform-status.md), [Cost & Limits](docs/get-started/cost-and-limits.md), [Threat Model](docs/responsible-use/threat-model.md), and [Transparency FAQ](TRANSPARENCY_FAQ.md) before running in a live demo tenant. Never delete Fabric workspaces during demo or test cleanup—pause capacities via bounded leases instead.
 
 ## 60-Second Offline Quickstart (Zero Cloud Credentials)
 
@@ -17,32 +17,47 @@ python -m pip install -e ".[dev]"
 python -m cfeval run --mock --profile untuned --golden data/golden/contoso-smoke.yaml --run-id demo-untuned --no-publish
 python -m cfeval run --mock --profile tuned   --golden data/golden/contoso-smoke.yaml --run-id demo-tuned   --no-publish
 
-# 2. Compare paired runs (discordant pairs, Wilson 95% CIs, exact McNemar p-value) & render HTML report
+# 2. Compare paired runs (completeness-checked discordant pairs, Wilson 95% CIs, exact McNemar p-value) & render HTML report
 python -m cfeval compare --baseline runs/demo-untuned --candidate runs/demo-tuned
-python -m cfeval report --run-dir runs/demo-tuned --out runs/demo-tuned/report.html
+python -m cfeval report --run-dir runs/demo-tuned --baseline runs/demo-untuned --out runs/demo-tuned/report.html
 
 # 3. Score a pre-captured JSONL transcript offline
 python -m cfeval run --target transcript-import --transcript samples/contoso/transcript_sample.jsonl --golden data/golden/contoso-smoke.yaml --no-publish
 ```
 
+## 3-Stage Adoption Path ("Crawl → Walk → Run")
+
+Reuse the same Contoso golden questions across three independent maturity stages (start offline, adopt only what you need):
+
+| Stage | Canonical Notebook | What You Run & Prove |
+|---|---|---|
+| **00 Offline Quickstart** | [`notebooks/00_offline_quickstart.ipynb`](notebooks/00_offline_quickstart.ipynb) | Zero-credential simulated `untuned` vs `tuned` run, paired statistics, and self-contained HTML5 scorecard. |
+| **Stage 1 — Crawl** *(Basic Scheduled Q&A Automation)* | [`notebooks/01_stage1_basic_qa_automation.ipynb`](notebooks/01_stage1_basic_qa_automation.ipynb) | Simple M365 Copilot Chat + Semantic Model Q&A table loop, deterministic grading, Lakehouse Delta output, and Fabric Notebook Schedule with delegated Key Vault token caveats (**zero Eventhouse or Foundry required**). |
+| **Stage 2 — Walk** *(AI-Readiness Tuning)* | [`notebooks/02_stage2_ai_readiness_tuning.ipynb`](notebooks/02_stage2_ai_readiness_tuning.ipynb) | `untuned` vs `tuned` with `CustomInstructions`, `VerifiedAnswers`, author-defined `Topics`, and decoy quarantine; `SemanticModelLogs` DAX proof + GA Fabric IQ MCP (`X-Variants: Fabric.Routing.FabricIQ.V2`) control arm; completeness-checked `cfeval compare` & `cfeval gate`. |
+| **Stage 3 — Run** *(Continuous Eval & GA Fabric Apps Scorecard)* | [`notebooks/03_stage3_continuous_eval_and_foundry.ipynb`](notebooks/03_stage3_continuous_eval_and_foundry.ipynb) | Eventhouse + OneLake shortcuts + `cfeval sync-sql` + Full-BaaS **GA Fabric Apps (`@microsoft/rayfin`)** scorecard (`Compare` & Gate tab, `@entity` `ReviewNote` sign-offs, `UserDataFunctions` async notebook trigger & SQL sync, delegated `fabric-semanticmodel` live `referenceDax` verification) + optional Foundry Judge & [`samples/m365-copilot-eval/custom-evaluators/`](samples/m365-copilot-eval/custom-evaluators/) drop-in. |
+
 ## Scorecard & HTML Report Preview
 
-Every run emits a zero-dependency single-file HTML5 scorecard (`cfeval report`), and the optional **Fabric Apps (Rayfin) scorecard** (`app/`) provides multi-run trends, routing matrices, and side-by-side DAX/turn inspection over simulated sample data or a telemetry Eventhouse:
+Every run emits a zero-dependency single-file HTML5 scorecard (`cfeval report`), and the optional **GA Fabric Apps (Rayfin) scorecard** (`app/`) provides full-BaaS multi-run trends, paired `Compare` & Gate diffs, `@entity` `ReviewNote` sign-offs, `UserDataFunctions` triggers, and live delegated `referenceDax` verification:
 
 ![Scorecard Overview — pass-rate trend, verdicts by run, failure reasons, and semantic model routing matrix](docs/images/scorecard-overview.png)
 
 <details>
-<summary><strong>More screenshots: Question &amp; DAX Inspector and CLI HTML5 Report</strong></summary>
+<summary><strong>More screenshots: Compare &amp; Gate Tab, Question &amp; Live DAX Inspector, and CLI HTML5 Report</strong></summary>
 
-### Question, Citation, and Engine DAX Inspector (`Questions` tab)
+### Baseline vs. Candidate Compare, Release Gate &amp; Sign-Off (`Compare` tab)
 
-![Scorecard Questions — per-question verdicts, Copilot answer and 'why' explanation, timeline, and captured DAX](docs/images/scorecard-questions.png)
+![Scorecard Compare — completeness-checked baseline vs. candidate diff, McNemar p-value, release gate, and ReviewNote sign-off](docs/images/scorecard-compare.png)
+
+### Question, Citation, Live Reference DAX &amp; Remediation Inspector (`Questions` tab)
+
+![Scorecard Questions — per-question verdicts, Copilot answer and 'why' explanation, timeline, captured DAX, live reference DAX verification, and remediation notes](docs/images/scorecard-questions.png)
 
 ### Self-Contained CLI HTML5 Scorecard (`cfeval report --baseline ...`)
 
 ![CLI HTML5 evaluation report with Wilson 95% CI, paired McNemar comparison, and expandable DAX preview](docs/images/cli-html-report.png)
 
-See all four scorecard tabs (`Overview`, `Questions`, `Performance`, `Runs`) in [`app/README.md`](app/README.md) and setup instructions in [Deploy the Scorecard App](docs/how-to/deploy-the-scorecard-app.md).
+See all scorecard tabs and GA BaaS setup in [`app/README.md`](app/README.md) and [Deploy the Scorecard App](docs/how-to/deploy-the-scorecard-app.md).
 
 </details>
 
@@ -50,21 +65,22 @@ See all four scorecard tabs (`Overview`, `Questions`, `Performance`, `Runs`) in 
 
 | Tool / Capability | Primary Role | How `cfeval` Fits In |
 |---|---|---|
-| **`@microsoft/m365-copilot-eval` & Work IQ Dev Tools** *(Preview)* | Node CLI (`runevals`) batch-running M365 Copilot prompts with built-in AI prose/citation graders. | Round-trips via `cfeval golden export --format m365-copilot-eval` and `cfeval run --target import --from-m365-copilot-eval` to add unit-aware numeric tolerances, decoy gates, and DAX correlation ([guide](docs/how-to/use-with-the-evaluations-cli.md)). |
-| **Fabric Data Agent Evaluation SDK** *(Preview)* | Notebook SDK (`fabric-data-agent-sdk`) evaluating standalone Fabric data agents on `F2+` capacity. | Evaluates cross-model **M365 Copilot Chat + Fabric IQ** routing, correlates `SemanticModelLogs` DAX, and optionally wraps `fabric-data-agent` as a `Target`. |
-| **Microsoft Foundry Evaluations** *(GA / Custom Code Preview)* | Cloud evaluation portal, agent evaluators, and LLM judges. | Exports pure-stdlib (<256 KB) custom code scorers and optional calibrated Layer 5 judge workflows (`--option foundry`). |
+| **`@microsoft/m365-copilot-eval` (`1.19.0`) & Work IQ Dev Tools** *(Preview)* | Node CLI (`runevals`) with v2 preview `ToolCallSelection` / `ToolCallExecution` and built-in prose/citation graders. | Round-trips via `cfeval golden export` / `--from-m365-copilot-eval` and ships a drop-in [`samples/m365-copilot-eval/custom-evaluators/`](samples/m365-copilot-eval/custom-evaluators/) wrapper adding numeric tolerances, decoy gates, and DAX correlation ([guide](docs/how-to/use-with-the-evaluations-cli.md)). |
+| **Fabric Data Agent Evaluation SDK** *(Preview)* | Notebook SDK (`fabric-data-agent-sdk`) for standalone Fabric Data Agents (default Advanced NL2SQL, 1,000-row preview, Agent Builder, native App Insights / Foundry traces). | Evaluates cross-model **M365 Copilot Chat + Fabric IQ** routing, correlates `SemanticModelLogs` DAX, and optionally wraps `fabric-data-agent` as a `Target`. |
+| **Microsoft Foundry Evaluations & Agents** *(GA / Custom Code & `fabric_iq_preview` Preview)* | Cloud evaluation portal, agent evaluators, LLM judges, and Foundry Agents' `fabric_iq_preview` tool via OneLake discovery. | Exports pure-stdlib (<256 KB) custom code scorers and optional calibrated Layer 5 judge workflows (`--option foundry`). |
 
-## Platform Status (Last Verified: 2026-11-13)
+## Platform Status (Last Verified: 2026-12-02)
 
 | Dependency / Surface | Status | Evidence & Constraints |
 |---|---|---|
-| **Fabric IQ in M365 Copilot Chat** & **Power BI Copilot Q&A** | **GA** | Enforces user RLS/OLS; requires M365 Copilot licence + per-model Copilot enabled; verified answers can be bypassed via Fabric IQ. |
+| **Fabric IQ in M365 Copilot Chat** & **Power BI Semantic Models** | **GA** | Enforces user RLS/OLS; semantic models support `CustomInstructions`, `VerifiedAnswers`, and author-defined `Topics` (part of the 6-item Fabric IQ workload). |
+| **Fabric IQ MCP Server** (`fabriciq.svc.cloud.microsoft/v1/mcp/fabriciq`) | **GA** | Streamable HTTP + Entra delegated OAuth (`Item.Read.All`, `Item.Execute.All`; no workspace role/Build needed), `X-Variants: Fabric.Routing.FabricIQ.V2`, 6 tools; **no NL answering endpoint** (calling agent orchestrates discovery & DAX). |
+| **Microsoft Fabric Apps & Rayfin (`@microsoft/rayfin`, `app/`)** | **GA** | Nov 2026 GA; full BaaS (`fabric-sqlanalytics`, delegated `fabric-semanticmodel` SSO/RLS, `@entity`/`@role` Data models, `UserDataFunctions`, OneLake `Storage`, Power BI Pro workspace support with limits, Data Agent connector). |
 | **Fabric Workspace Monitoring (`SemanticModelLogs`) & Eventhouse** | **GA** | Enables `engine+citations` DAX verification; consumes Fabric capacity CU; 30-day default log retention. |
-| **M365 Copilot Chat API (`/beta/copilot/conversations`)** | **Preview** | Delegated user auth only (broad Graph read scopes — **use a dedicated synthetic test account**, never an employee mailbox). |
-| **Fabric IQ MCP Server** & **`@microsoft/m365-copilot-eval` (v2)** | **Preview** | Delegated `Item.Read.All` / `Item.Execute.All` (`tool_call` tier); CLI interop pinned to v2 schema `2.0`. |
-| **Foundry Custom Code Evaluators** & **Fabric Apps (`app/`)** | **Preview** | Optional extras; core CLI, local HTML reports (`cfeval report`), and standalone Vite preview work 100% offline. |
+| **M365 Copilot Chat API (`/beta/copilot/conversations`) & Work IQ Chat REST** | **Preview** | Delegated user auth only (Work IQ REST: `workiq.svc.cloud.microsoft/rest/beta/conversations`, `WorkIQAgent.Ask`) — **use a dedicated synthetic test account**, never an employee mailbox. |
+| **`@microsoft/m365-copilot-eval` (v2, `1.19.0`) & Foundry Custom Code / `fabric_iq_preview`** | **Preview** | Optional integrations; core CLI, HTML reports (`cfeval report`), and standalone Vite preview work 100% offline. |
 
-Full citation matrix (`R1`–`R17`): [Platform Status](docs/reference/platform-status.md). Vocabulary mapping: [Glossary](docs/reference/glossary.md).
+Full citation matrix (`R1`–`R17`) and 6-item Fabric IQ workload breakdown: [Platform Status](docs/reference/platform-status.md). Vocabulary mapping: [Glossary](docs/reference/glossary.md).
 
 ## Documentation Map
 

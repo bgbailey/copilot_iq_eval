@@ -2,9 +2,13 @@
 
 `cfeval` is not restricted to Microsoft 365 Copilot Chat. You can evaluate any Model Context Protocol (MCP) server, Fabric Data Agent, or custom internal assistant using the exact same golden suites and statistical reports.
 
-## 1. Evaluate an MCP Server (`--target mcp-agent`)
+## 1. Evaluate the GA Fabric IQ MCP Server or Custom MCP Servers (`--target mcp-agent`)
 
-The `mcp-agent` target runs an OpenAI-compatible tool-calling loop against any stdio or HTTP/SSE MCP server and records structured `tool_call` evidence:
+The **Fabric IQ MCP Server** (`https://fabriciq.svc.cloud.microsoft/v1/mcp/fabriciq`; private link `https://api.fabric.microsoft.com/v1/mcp/fabriciq`) is **Generally Available (GA)** over Streamable HTTP with Entra delegated OAuth (`Item.Read.All`, `Item.Execute.All`; no workspace role or Build permission required) and contract header `X-Variants: Fabric.Routing.FabricIQ.V2`.
+
+It exposes **6 tools** (`DiscoverArtifacts`, `ResolveFabricItem`, `GetReportMetadata`, `GetSemanticModelSchema`, `ValueSearch`, `ExecuteQuery`, `maxRows` default `250` / embedded CSV for large results) and does **not** expose an NL answering endpoint—the calling agent orchestrates discovery, reads `CustomInstructions`, `VerifiedAnswers`, and author-defined `Topics`, and generates DAX. Stage 2 (`notebooks/02_stage2_ai_readiness_tuning.ipynb`) uses it as a control arm alongside M365 Copilot Chat.
+
+The `mcp-agent` target runs an OpenAI-compatible tool-calling loop against GA Fabric IQ MCP (or any stdio / Streamable HTTP MCP server, including Fabric Ontology V2 item-scoped `ask_ontology`) and records structured `tool_call` evidence:
 
 ```powershell
 python -m pip install -e ".[mcp]"
@@ -22,9 +26,9 @@ python -m cfeval run `
 
 Every MCP tool invocation is captured into the turn's `artifacts` / `tool_calls` list with `routing_evidence_tier = "tool_call"`, allowing `artifact` gates to verify that the agent called the expected tool and dataset.
 
-## 2. Evaluate a Fabric Data Agent (`--target fabric-data-agent`)
+## 2. Evaluate a Fabric Data Agent (`--target fabric-data-agent`) or Foundry `fabric_iq_preview`
 
-Test a Fabric Data Agent endpoint directly before exposing it through M365 Copilot Chat:
+Test a Fabric Data Agent endpoint directly (now featuring default Advanced NL2SQL, 1,000-row preview, M365 Copilot Agent Builder integration, and native Application Insights / Microsoft Foundry Observability traces) before exposing it through M365 Copilot Chat or Microsoft Foundry Agents' `fabric_iq_preview` tool via OneLake endpoint discovery:
 
 ```powershell
 python -m cfeval run `

@@ -93,6 +93,18 @@ h2 {
   padding: 1rem 1.25rem;
   margin: 1.25rem 0;
 }
+.callout-warn {
+  background: var(--warn-bg);
+  color: var(--warn-fg);
+  border-left: 4px solid #b45309;
+  border-top: 1px solid #fde68a;
+  border-right: 1px solid #fde68a;
+  border-bottom: 1px solid #fde68a;
+  border-radius: 6px;
+  padding: 0.75rem 1rem;
+  margin: 0.75rem 0;
+  font-size: 0.92rem;
+}
 .badge {
   display: inline-block;
   padding: 0.15rem 0.55rem;
@@ -294,7 +306,8 @@ def render_html_report(
     run_row, qmap, result_rows, queries_by_ask = _load_run_bundle(folder)
     repeats_k = max(
         1,
-        int(run_row.get("Repeats") or 0) or max((int(r.get("Attempt") or 1) for r in result_rows), default=1),
+        int(run_row.get("K") or run_row.get("Repeats") or 0)
+        or max((int(r.get("Attempt") or 1) for r in result_rows), default=1),
     )
     stats = summarize_run_stats(result_rows, k=repeats_k)
 
@@ -302,9 +315,22 @@ def render_html_report(
     compare_run_id = ""
     if compare_dir is not None:
         comp_folder = Path(compare_dir)
-        comp_run_row, _comp_qmap, comp_results, _comp_queries = _load_run_bundle(comp_folder)
+        comp_run_row, comp_qmap, comp_results, _comp_queries = _load_run_bundle(comp_folder)
         compare_run_id = str(comp_run_row.get("RunId") or comp_folder.name)
-        comparison = compare_runs(comp_results, result_rows, k=repeats_k)
+        expected_ids = sorted(set(qmap.keys()) | set(comp_qmap.keys())) or None
+        comp_repeats_k = max(
+            1,
+            int(comp_run_row.get("K") or comp_run_row.get("Repeats") or 0)
+            or max((int(r.get("Attempt") or 1) for r in comp_results), default=1),
+        )
+        planned_attempts = max(repeats_k, comp_repeats_k)
+        comparison = compare_runs(
+            comp_results,
+            result_rows,
+            k=planned_attempts,
+            expected_question_ids=expected_ids,
+            expected_attempts=planned_attempts,
+        )
 
     run_id = str(run_row.get("RunId") or folder.name)
     run_name = str(run_row.get("RunName") or run_id)
@@ -333,6 +359,7 @@ def render_html_report(
     k_max = int(stats.get("k") or repeats_k)
     pass_at_k = _fmt_pct(stats.get("mean_pass_at_k"))
     pass_hat_k = _fmt_pct(stats.get("mean_pass_pow_k"))
+    obs_all_pass = _fmt_pct(stats.get("observed_all_pass_rate"))
     lat_p50 = _fmt_ms(_percentile(lat_vals, 50.0))
     lat_p95 = _fmt_ms(_percentile(lat_vals, 95.0))
 
@@ -342,17 +369,40 @@ def render_html_report(
         sig_text = (
             "Statistically significant (p < 0.05)" if comparison["significant"] else "Not significant at alpha=0.05"
         )
-        delta_pct = float(comparison["delta_pass_rate"]) * 100.0
+        paired_base_pr = comparison.get("paired_baseline_pass_rate", comparison["baseline_pass_rate"])
+        paired_cand_pr = comparison.get("paired_candidate_pass_rate", comparison["candidate_pass_rate"])
+        delta_pct = float(comparison.get("paired_delta_pass_rate", comparison["delta_pass_rate"])) * 100.0
         regs = ", ".join(_esc(qid) for qid in comparison.get("regressions") or []) or "none"
         imps = ", ".join(_esc(qid) for qid in comparison.get("improvements") or []) or "none"
+        incomplete_callout = ""
+        if not comparison.get("complete", True):
+            missing_cand = ", ".join(_esc(qid) for qid in comparison.get("missing_in_candidate") or []) or "none"
+            missing_base = ", ".join(_esc(qid) for qid in comparison.get("missing_in_baseline") or []) or "none"
+            incomplete_cand = ", ".join(_esc(qid) for qid in comparison.get("incomplete_in_candidate") or []) or "none"
+            incomplete_base = ", ".join(_esc(qid) for qid in comparison.get("incomplete_in_baseline") or []) or "none"
+            planned_att = int(comparison.get("planned_attempts") or repeats_k)
+            incomplete_callout = (
+                '<div class="callout-warn" role="alert">'
+                "<strong>Incomplete comparison:</strong> baseline and candidate runs do not cover the same "
+                f"question set or planned attempts (k={planned_att}). Paired delta is computed strictly over "
+                f"{int(comparison['paired_count'])} shared questions. "
+                f"<strong>Missing in candidate:</strong> <code>{missing_cand}</code> &middot; "
+                f"<strong>Missing in baseline:</strong> <code>{missing_base}</code> &middot; "
+                f"<strong>Incomplete attempts in candidate (&lt;{planned_att}):</strong> "
+                f"<code>{incomplete_cand}</code> &middot; "
+                f"<strong>Incomplete attempts in baseline (&lt;{planned_att}):</strong> "
+                f"<code>{incomplete_base}</code>"
+                "</div>"
+            )
         compare_html = (
             '<section class="banner" aria-label="Baseline comparison">'
             f"<h2>Baseline vs Candidate Comparison (McNemar Exact Test)</h2>"
+            f"{incomplete_callout}"
             f"<p><strong>Baseline:</strong> <code>{_esc(compare_run_id)}</code> "
-            f"({_fmt_pct(comparison['baseline_pass_rate'])}) &rarr; "
+            f"({_fmt_pct(paired_base_pr)} paired / {_fmt_pct(comparison['baseline_pass_rate'])} overall) &rarr; "
             f"<strong>Candidate:</strong> <code>{_esc(run_id)}</code> "
-            f"({_fmt_pct(comparison['candidate_pass_rate'])}, "
-            f"delta {delta_pct:+.1f} pp across {int(comparison['paired_count'])} paired questions)</p>"
+            f"({_fmt_pct(paired_cand_pr)} paired / {_fmt_pct(comparison['candidate_pass_rate'])} overall, "
+            f"paired delta {delta_pct:+.1f} pp across {int(comparison['paired_count'])} paired questions)</p>"
             f"<p><strong>McNemar p-value:</strong> <code>{p_val:.4f}</code> ({_esc(sig_text)}) &middot; "
             f"<strong>Improvements (0&rarr;1):</strong> {int(comparison['c'])} ({imps}) &middot; "
             f"<strong>Regressions (1&rarr;0):</strong> {int(comparison['b'])} ({regs})</p>"
@@ -475,7 +525,7 @@ def render_html_report(
       <div class="card">
         <div class="card-label">Repeatability (k={k_max})</div>
         <div class="card-value">pass@{k_max}: {pass_at_k}</div>
-        <div class="card-sub">pass^{k_max}: {pass_hat_k}</div>
+        <div class="card-sub">pass^{k_max}: {pass_hat_k} &middot; observed all-pass: {obs_all_pass}</div>
       </div>
       <div class="card">
         <div class="card-label">Target &amp; Routing Evidence</div>

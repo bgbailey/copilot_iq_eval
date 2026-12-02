@@ -218,6 +218,76 @@ def test_render_html_report_with_baseline_mcnemar_comparison(tmp_path: Path) -> 
     assert "run-cand-02" in doc
     assert "Q02, Q03" in doc
     assert "Q04" in doc
+    assert "Incomplete comparison" not in doc
+
+
+def test_render_html_report_warns_on_incomplete_comparison_and_uses_paired_delta(tmp_path: Path) -> None:
+    base_dir = _seed_run_dir(
+        tmp_path / "run_base_inc",
+        run_id="run-base-inc",
+        run_name="Baseline Full",
+        verdicts=[
+            ("Q01", "PASS", "exact"),
+            ("Q02", "FAIL", "wrong_value"),
+            ("Q03<script>", "FAIL", "wrong_value"),
+        ],
+    )
+    cand_dir = _seed_run_dir(
+        tmp_path / "run_cand_inc",
+        run_id="run-cand-inc",
+        run_name="Candidate Partial",
+        verdicts=[
+            ("Q01", "PASS", "exact"),
+        ],
+    )
+    out = tmp_path / "incomplete_report.html"
+    render_html_report(cand_dir, out, compare_dir=base_dir)
+    doc = out.read_text(encoding="utf-8")
+
+    assert 'class="callout-warn" role="alert"' in doc
+    assert "Incomplete comparison:" in doc
+    assert "Missing in candidate:" in doc
+    assert "Q02, Q03&lt;script&gt;" in doc
+    assert "<script>" not in doc
+    # Paired delta over shared Q01 is +0.0 pp (not +66.7 pp from dropping failing questions!)
+    assert "paired delta +0.0 pp across 1 paired questions" in doc
+    assert "observed all-pass:" in doc
+
+
+def test_render_html_report_warns_on_incomplete_planned_attempts(tmp_path: Path) -> None:
+    base_dir = tmp_path / "run_base_k2"
+    cand_dir = tmp_path / "run_cand_k2"
+    t0 = datetime(2026, 5, 1, 14, 0, 0, tzinfo=timezone.utc)
+
+    for folder, run_id, cand_attempts in ((base_dir, "run-base-k2", 2), (cand_dir, "run-cand-k2", 1)):
+        sink = JsonlSink(folder)
+        sink.write("EvalRun", [{"RunId": run_id, "RunName": run_id, "Repeats": 2, "Target": "copilot-chat"}])
+        sink.write("EvalQuestion", [{"RunId": run_id, "QuestionId": "Q01", "Question": "Gross revenue?"}])
+        rows = [
+            {
+                "RunId": run_id,
+                "AskId": f"{run_id}:Q01:{att}",
+                "QuestionId": "Q01",
+                "Attempt": att,
+                "Question": "Gross revenue?",
+                "Category": "kpi",
+                "Backend": "fabric-native",
+                "Verdict": "PASS",
+                "LatencyMs": 100.0,
+                "ScoredUtc": t0,
+            }
+            for att in range(1, cand_attempts + 1)
+        ]
+        sink.write("EvalResult", rows)
+
+    out = tmp_path / "incomplete_attempts_report.html"
+    render_html_report(cand_dir, out, compare_dir=base_dir)
+    doc = out.read_text(encoding="utf-8")
+
+    assert 'class="callout-warn" role="alert"' in doc
+    assert "Incomplete comparison:" in doc
+    assert "Incomplete attempts in candidate (&lt;2):" in doc
+    assert "<code>Q01</code>" in doc
 
 
 def test_export_otel_spans_deterministic_ids_and_otlp_post(tmp_path: Path) -> None:

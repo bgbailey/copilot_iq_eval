@@ -75,6 +75,8 @@ export function routingEvidenceLabel(tier?: string | null): string {
   switch (tier) {
     case 'engine+citations':
       return 'Engine + Citations';
+    case 'engine-only':
+      return 'Engine only (DAX)';
     case 'citations-only':
       return 'Citations only';
     case 'tool_call':
@@ -84,6 +86,96 @@ export function routingEvidenceLabel(tier?: string | null): string {
     default:
       return tier;
   }
+}
+
+export function caseTypeLabel(caseType?: string | null): string {
+  if (!caseType) return '–';
+  switch (caseType.toLowerCase()) {
+    case 'scalar':
+    case 'numeric':
+      return 'Scalar numeric';
+    case 'ranked_list':
+      return 'Ranked list';
+    case 'set':
+      return 'Set match';
+    case 'table':
+      return 'Table';
+    case 'record':
+      return 'Record';
+    case 'direction':
+      return 'Direction / trend';
+    case 'abstention':
+      return 'Abstention';
+    case 'facts':
+      return 'Grounded facts';
+    default:
+      return caseType;
+  }
+}
+
+export function matchKindLabel(matchKind?: string | null): string {
+  if (!matchKind) return '–';
+  switch (matchKind.toLowerCase()) {
+    case 'exact':
+    case 'exact_match':
+      return 'Exact match';
+    case 'within_tolerance':
+    case 'tolerance':
+      return 'Within tolerance';
+    case 'rounded':
+    case 'coarse_rounding':
+      return 'Coarse rounding';
+    case 'normalized':
+    case 'set_match':
+      return 'Normalized match';
+    case 'rank_match':
+      return 'Rank match';
+    case 'abstained':
+      return 'Abstained';
+    case 'mismatch':
+      return 'Mismatch';
+    case 'not_found':
+    case 'missing':
+      return 'Not found';
+    default:
+      return matchKind.replace(/_/g, ' ');
+  }
+}
+
+const NON_SCALAR_CASE_TYPES = new Set([
+  'ranked_list',
+  'set',
+  'table',
+  'record',
+  'direction',
+  'abstention',
+  'facts',
+]);
+
+/** Render expected answer for both scalar numeric cases and non-scalar v2 cases without falling back to '–'. */
+export function formatExpected(
+  ask?: { expectedValue?: number | null; caseType?: string | null } | null,
+  questionRow?: { expectedValue?: number | null; expectedAnswer?: string | null; caseType?: string | null; unit?: string | null } | null,
+): string {
+  const caseType = (ask?.caseType ?? questionRow?.caseType ?? '').trim().toLowerCase();
+  const expectedAnswer = (questionRow?.expectedAnswer ?? '').trim();
+  const expectedValue = ask?.expectedValue ?? questionRow?.expectedValue ?? null;
+
+  if (NON_SCALAR_CASE_TYPES.has(caseType)) {
+    return expectedAnswer || `${caseTypeLabel(caseType)} expectation`;
+  }
+  if (expectedValue !== null && expectedValue !== undefined && !Number.isNaN(expectedValue)) {
+    return num(expectedValue, 4);
+  }
+  if (expectedAnswer) return expectedAnswer;
+  if (caseType) return caseTypeLabel(caseType);
+  return '–';
+}
+
+export function wilsonRange(low: number | null | undefined, high: number | null | undefined, digits = 0): string {
+  if (low === null || low === undefined || high === null || high === undefined) return '–';
+  if (Number.isNaN(low) || Number.isNaN(high)) return '–';
+  return `${pct(low, digits)}–${pct(high, digits)}`;
 }
 
 /** Drop markdown code fences around a JSON reply for display. */

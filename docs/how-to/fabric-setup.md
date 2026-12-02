@@ -29,11 +29,11 @@ This guide configures two optional Microsoft Fabric capabilities for live `engin
 
 ## 2. Prepare Semantic Models for AI Grounding
 
-For reliable Fabric IQ routing in Microsoft 365 Copilot Chat:
+For reliable Fabric IQ routing in Microsoft 365 Copilot Chat and GA Fabric IQ MCP agents:
 
-- Mark authoritative models **Certified** or **Promoted** under **Endorsement** in Semantic Model settings.
-- Populate clear measure descriptions, display units, and synonyms ( **Prep data for AI** / AI instructions ) so ambiguous business prompts (`"latest quarterly revenue"`) disambiguate cleanly from draft or archive models.
-- Verify that your dedicated test user (`eval.tester@contoso.com`) has Read + Build permission (and intended RLS role membership) on both the report and underlying semantic model.
+- Mark authoritative models **Certified** or **Promoted** under **Endorsement** in Semantic Model settings, and disable Copilot discovery on stale sandbox decoy models (`R10`).
+- Populate clear measure descriptions, display units, synonyms, and **Prep data for AI** metadata—including **`CustomInstructions`**, **`VerifiedAnswers`**, and author-defined model **`Topics`**—so ambiguous business prompts (`"latest quarterly revenue"`) disambiguate cleanly from draft or archive models.
+- Verify that your dedicated test user (`eval.tester@contoso.com`) has Read + Build permission (and intended RLS role membership) on both the report and underlying semantic model (note: GA Fabric IQ MCP requires delegated `Item.Read.All` / `Item.Execute.All` without requiring a workspace role or Build permission).
 
 To test with synthetic Contoso data rather than enterprise models, follow [`samples/contoso/README.md`](../../samples/contoso/README.md).
 
@@ -66,5 +66,5 @@ If you want `cfeval` to publish runs beyond local `runs/<run-id>/*.jsonl` files 
 
 ## 4. Syncing SQL Analytics Endpoint Metadata & Staging Fabric Notebooks
 
-- **SQL metadata refresh (`cfeval sync-sql`)**: Eventhouse writes appear in KQL within seconds and export to OneLake `_delta_log` within ~1–3 minutes, whereas the Lakehouse SQL analytics endpoint (`dbo.Eval*`) caches schema and Delta snapshots until refreshed. Run `python -m cfeval sync-sql` (or `python tools/setup_demo.py --env .env --sync-sql --apply`) after schema upgrades, baseline resets, or ad-hoc publications so T-SQL and the hosted scorecard app reflect the latest commits immediately.
-- **Fabric Notebook wheel & in-place definition updates**: Build a portable wheel and clean notebook bundle with `python tools/setup_demo.py --env .env --offline --bundle-dir dist/fabric-bundle`, upload `cfeval-<version>-py3-none-any.whl` to your Lakehouse `Files/` path (or attach it to a Fabric Environment), and update existing notebook items in place (`notebooks/{id}/updateDefinition?format=ipynb`) so workspace item IDs and default Lakehouse bindings are preserved.
+- **SQL metadata refresh (`cfeval sync-sql`)**: Eventhouse writes appear in KQL within seconds and export to OneLake `_delta_log` within ~1–3 minutes, whereas the Lakehouse SQL analytics endpoint (`dbo.Eval*`) caches schema and Delta snapshots until refreshed. Run `python -m cfeval sync-sql` (or `python tools/setup_demo.py --env .env --sync-sql --apply`, or trigger `refreshMetadata` via the **GA Fabric Apps** scorecard's `UserDataFunctions`) after schema upgrades, baseline resets, or ad-hoc publications so T-SQL and the hosted scorecard app reflect the latest commits immediately.
+- **Fabric Notebook wheel & in-place definition updates**: Build a portable wheel and clean 4-notebook stage bundle (`00_offline_quickstart.ipynb`, `01_stage1_basic_qa_automation.ipynb`, `02_stage2_ai_readiness_tuning.ipynb`, `03_stage3_continuous_eval_and_foundry.ipynb`) with `python tools/setup_demo.py --env .env --offline --bundle-dir dist/fabric-bundle`, upload `cfeval-<version>-py3-none-any.whl` to your Lakehouse `Files/` path (or attach it to a Fabric Environment), and update existing notebook items in place (`notebooks/{id}/updateDefinition?format=ipynb`) so workspace item IDs and default Lakehouse bindings are preserved.

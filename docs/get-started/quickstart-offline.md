@@ -52,8 +52,16 @@ python -m cfeval run --mock --golden data/golden/contoso.yaml --no-publish
 python -m cfeval run --mock --golden data/golden/contoso-work.yaml --no-publish
 ```
 
-## Next Steps
+## Next Steps: 3-Stage Adoption Path ("Crawl → Walk → Run")
 
-- Explore interactive notebooks starting with [`notebooks/00_offline_quickstart.ipynb`](../../notebooks/00_offline_quickstart.ipynb).
+All four canonical notebooks reuse the exact same Contoso golden questions as you scale from offline prototyping to continuous Fabric governance:
+
+1. **00 Offline Quickstart**: [`notebooks/00_offline_quickstart.ipynb`](../../notebooks/00_offline_quickstart.ipynb) — interactive version of this zero-credential walkthrough.
+2. **Stage 1 — Basic Scheduled Q&A Automation ("Crawl")**: [`notebooks/01_stage1_basic_qa_automation.ipynb`](../../notebooks/01_stage1_basic_qa_automation.ipynb) — minimal M365 Copilot Chat + Semantic Model Q&A table loop, deterministic grading, Lakehouse Delta output, and Fabric Notebook Schedule with delegated Key Vault token caveats (**zero Eventhouse or Foundry required**).
+3. **Stage 2 — Semantic Model & Fabric IQ AI-Readiness Tuning ("Walk")**: [`notebooks/02_stage2_ai_readiness_tuning.ipynb`](../../notebooks/02_stage2_ai_readiness_tuning.ipynb) — `untuned` vs `tuned` (`CustomInstructions`, `VerifiedAnswers`, author-defined `Topics`, decoy quarantine), `SemanticModelLogs` DAX proof + GA Fabric IQ MCP (`X-Variants: Fabric.Routing.FabricIQ.V2`) control arm, and completeness-checked `cfeval compare` & `cfeval gate`.
+4. **Stage 3 — Continuous Evaluation & Full-BaaS GA Fabric Apps Scorecard ("Run")**: [`notebooks/03_stage3_continuous_eval_and_foundry.ipynb`](../../notebooks/03_stage3_continuous_eval_and_foundry.ipynb) — Eventhouse + OneLake shortcuts + `cfeval sync-sql` + Full-BaaS GA Fabric Apps scorecard (`app/`) + optional Foundry Judge & [`samples/m365-copilot-eval/custom-evaluators/`](../../samples/m365-copilot-eval/custom-evaluators/) drop-in.
+
+Additional quickstarts:
 - Score pre-captured answers without mock synthesis in [Transcript Import Quickstart](quickstart-transcript-import.md).
 - Connect a live demo tenant in [Live Copilot Chat Quickstart](quickstart-live-copilot-chat.md).
+- Follow the full customer walkthrough in [Run a Live Demo Walkthrough](../how-to/run-a-live-demo.md).

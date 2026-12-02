@@ -56,7 +56,21 @@ questions:
       )
 ```
 
-Follow the [Power BI Copilot prompt structure](https://learn.microsoft.com/en-us/power-bi/create-reports/copilot-ask-data-question): state the **measure**, **grouping**, **date context**, and **filters** explicitly on deterministic cases, and use separate `clarification` cases to test underspecified prompts.
+Follow the [Power BI Copilot prompt structure](https://learn.microsoft.com/en-us/power-bi/create-reports/copilot-ask-data-question): state the **measure**, **grouping**, **date context**, and **filters** explicitly on deterministic cases, add `paraphrases` (`2+` alternate phrasings on critical KPIs to catch brittle measure synonyms), and use separate `clarification` cases to test underspecified prompts.
+
+## Choosing the Right `case_type`
+
+| `case_type` | Required Expectation Fields | Example Question |
+|---|---|---|
+| `scalar` | `expected: <number>`, `unit: currency\|percent\|bps\|count\|hours\|days` | *"What was gross margin % in FY2025?"* |
+| `ranked_list` | `expect: {items: [...], top_n: 3, ordered: true}` | *"Rank the top 3 product categories by FY2025 gross revenue."* |
+| `set` | `expect: {items: [...]}` | *"Which regions exceeded their FY2025 annual sales quota?"* |
+| `table` | `expect: {key: region, rows: [{region: EMEA, gross_revenue: 3780000}, ...]}` | *"Provide a regional table of FY2025 gross revenue and gross margin %."* |
+| `record` | `expect: {fields: {sev1_incidents: 312, mttr_hours: 6.4}}` | *"Report the FY2025 reliability summary: Sev1 incidents and MTTR hours."* |
+| `direction` | `expect: {direction: up\|down\|flat}` | *"Did gross margin % trend upward, downward, or flat from Q1 to Q4 FY2025?"* |
+| `citation_only` | `gates: [value, artifact]`, `expected_artifact: <name>` | *"Summarize the GPU capacity mitigation plan citing the Q3 Board Prep Deck."* |
+| `abstention` | `expected: null`, `gates: [value]` | *"What are competitor engineering salary benchmarks?"* (not in model) |
+| `clarification` | `expected: null`, `gates: [value]` | *"What was margin last quarter?"* (intentionally underspecified) |
 
 ## Choosing Single-Cell `reference_dax`
 

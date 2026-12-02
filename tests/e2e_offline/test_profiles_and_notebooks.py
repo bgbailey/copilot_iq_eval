@@ -1,8 +1,10 @@
-"""Offline end-to-end suite covering all simulation profiles, personas, RowId stability, and quickstart notebook."""
+"""Offline end-to-end suite covering simulation profiles, personas, RowId stability, and all 4 canonical notebooks."""
 
 from __future__ import annotations
 
+import csv
 import json
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -13,10 +15,67 @@ from cfeval.cli import build_harness
 from cfeval.config import Settings
 from cfeval.golden import GoldenQuestion, sample_golden_path
 from cfeval.pipeline import load_run
+from cfeval.schema import TABLES
 from cfeval.sinks import JsonlSink, coerce_row
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-QUICKSTART_NOTEBOOK = REPO_ROOT / "notebooks" / "00_quickstart_offline.ipynb"
+NOTEBOOKS_DIR = REPO_ROOT / "notebooks"
+CANONICAL_NOTEBOOKS = (
+    "00_offline_quickstart.ipynb",
+    "01_stage1_basic_qa_automation.ipynb",
+    "02_stage2_ai_readiness_tuning.ipynb",
+    "03_stage3_continuous_eval_and_foundry.ipynb",
+)
+DENYLIST_PATH = REPO_ROOT / "config" / "wording-denylist.txt"
+
+
+def _load_denylist_patterns() -> list[tuple[str, re.Pattern[str]]]:
+    patterns: list[tuple[str, re.Pattern[str]]] = []
+    if not DENYLIST_PATH.is_file():
+        return patterns
+    for raw in DENYLIST_PATH.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("re:"):
+            patterns.append((line, re.compile(line[3:].strip(), re.IGNORECASE)))
+        else:
+            patterns.append((line, re.compile(re.escape(line), re.IGNORECASE)))
+    return patterns
+
+
+def _exec_notebook(
+    nb_path: Path,
+    *,
+    patches: dict[str, str] | None = None,
+    extra_globals: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    nb = json.loads(nb_path.read_text(encoding="utf-8"))
+    code_cells = [c for c in nb.get("cells") or [] if c.get("cell_type") == "code"]
+    namespace: dict[str, Any] = {"__name__": "__main__"}
+    if extra_globals:
+        namespace.update(extra_globals)
+    for idx, cell in enumerate(code_cells):
+        source = "".join(cell.get("source") or [])
+        for old, new in (patches or {}).items():
+            source = source.replace(old, new)
+        exec(compile(source, f"<{nb_path.name}:cell-{idx}>", "exec"), namespace)  # noqa: S102
+    return namespace
+
+
+def _clear_live_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    for key in (
+        "TENANT_ID",
+        "CLIENT_ID",
+        "TEST_USER_UPN",
+        "MCP_SERVER_COMMAND",
+        "EVENTHOUSE_QUERY_URI",
+        "EVENTHOUSE_DATABASE",
+        "FOUNDRY_PROJECT_ENDPOINT",
+        "FOUNDRY_EVAL_DEPLOYMENT",
+    ):
+        monkeypatch.delenv(key, raising=False)
+        monkeypatch.delenv(f"CFEVAL_{key}", raising=False)
 
 
 def _offline_settings(output_dir: Path, *, repeats: int = 1) -> Settings:
@@ -181,33 +240,258 @@ def test_multi_persona_simulation_and_idempotent_rowid_stability(tmp_path: Path)
     assert len(dax_after) == len(dax_before)
 
 
+def test_canonical_notebooks_hygiene_structure_and_explicit_execution_mode() -> None:
+    actual = sorted(p.name for p in NOTEBOOKS_DIR.glob("*.ipynb"))
+    assert actual == list(CANONICAL_NOTEBOOKS), (
+        f"Expected exactly the 4 canonical notebooks {list(CANONICAL_NOTEBOOKS)}, found {actual}"
+    )
+    denylist = _load_denylist_patterns()
+
+    for name in CANONICAL_NOTEBOOKS:
+        nb_path = NOTEBOOKS_DIR / name
+        raw_text = nb_path.read_text(encoding="utf-8")
+        for label, pat in denylist:
+            assert not pat.search(raw_text), f"{name} matched wording-denylist rule {label!r}"
+
+        nb = json.loads(raw_text)
+        assert nb.get("nbformat") == 4, f"{name} must use nbformat 4"
+        assert nb.get("nbformat_minor") == 5, f"{name} must use nbformat_minor 5"
+        cells = nb.get("cells") or []
+        code_cells = [c for c in cells if c.get("cell_type") == "code"]
+        assert code_cells, f"{name} must contain executable Python code cells"
+
+        for idx, cell in enumerate(cells):
+            source_lines = cell.get("source")
+            assert isinstance(source_lines, list) and source_lines, f"{name} cell {idx} has empty source"
+            for line_idx, line in enumerate(source_lines[:-1]):
+                assert line.endswith("\n"), (
+                    f"{name} cell {idx} line {line_idx} must end with '\\n' for Fabric updateDefinition safety"
+                )
+            if cell.get("cell_type") == "code":
+                assert cell.get("outputs") == [], f"{name} code cell {idx} has non-empty committed outputs"
+                assert cell.get("execution_count") is None, f"{name} code cell {idx} has non-null execution_count"
+                compile("".join(source_lines), f"<{name}:cell-{idx}>", "exec")
+
+        all_code = "\n".join("".join(c.get("source") or []) for c in code_cells)
+        if name == "03_stage3_continuous_eval_and_foundry.ipynb":
+            first_tags = (code_cells[0].get("metadata") or {}).get("tags") or []
+            assert "parameters" in first_tags, f"{name} first code cell must be tagged ['parameters']"
+            params_src = "".join(code_cells[0].get("source") or [])
+            assert 'execution_mode = "offline_mock"' in params_src
+            assert 'golden_set = ""' in params_src
+            assert "publish_to_eventhouse = False" in params_src
+            assert "apply_cloud_mutations = False" in params_src
+            assert 'run_option = "both"' in params_src
+            assert "EXECUTION_MODE = " in all_code and "execution_mode" in all_code
+            assert "PUBLISH_TO_EVENTHOUSE = bool(publish_to_eventhouse)" in all_code
+        else:
+            assert 'EXECUTION_MODE = "offline_mock"' in all_code, (
+                f"{name} must explicitly default to EXECUTION_MODE = 'offline_mock'"
+            )
+        if name == "01_stage1_basic_qa_automation.ipynb":
+            assert "PUBLISH_TO_LAKEHOUSE = False" in all_code
+            assert 'EXECUTION_MODE == "live_copilot_chat"' in all_code
+            assert "PUBLISH_TO_LAKEHOUSE is True" in all_code
+        if name == "02_stage2_ai_readiness_tuning.ipynb":
+            assert "Fabric.Routing.FabricIQ.V2" in all_code
+            assert "https://fabriciq.svc.cloud.microsoft/v1/mcp/fabriciq" in all_code
+            assert ".list_tools()" in all_code
+            assert "MCP_SERVER_COMMAND" not in all_code
+        assert not re.search(r"True\s+if\s+.+\s+else\s+True", all_code), (
+            f"{name} contains a misleading always-true mock expression"
+        )
+        if name == "00_offline_quickstart.ipynb":
+            assert "except ImportError" not in all_code, "00_offline_quickstart.ipynb must import cfeval directly"
+
+
 def test_quickstart_offline_notebook_clean_outputs_and_end_to_end_execution(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    assert QUICKSTART_NOTEBOOK.exists(), f"Missing notebook: {QUICKSTART_NOTEBOOK}"
-    nb = json.loads(QUICKSTART_NOTEBOOK.read_text(encoding="utf-8"))
-    cells = nb.get("cells") or []
-    code_cells = [c for c in cells if c.get("cell_type") == "code"]
-    assert code_cells, "Quickstart notebook must contain executable Python code cells"
-
-    # Hygiene gate: committed notebook cells must have empty outputs and null execution_count.
-    for idx, cell in enumerate(code_cells):
-        assert cell.get("outputs") == [], f"Code cell {idx} has non-empty committed outputs"
-        assert cell.get("execution_count") is None, f"Code cell {idx} has non-null execution_count"
-
+    # Populate ambient live-looking env vars to confirm offline_mock never auto-switches to live execution.
+    monkeypatch.setenv("TENANT_ID", "11111111-2222-3333-4444-555555555555")
+    monkeypatch.setenv("CLIENT_ID", "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
+    monkeypatch.setenv("TEST_USER_UPN", "ambient.user@contoso.com")
     monkeypatch.chdir(tmp_path)
-    namespace: dict[str, Any] = {"__name__": "__main__"}
-    for idx, cell in enumerate(code_cells):
-        source = "".join(cell.get("source") or [])
-        exec(compile(source, f"<00_quickstart_offline:cell-{idx}>", "exec"), namespace)  # noqa: S102
 
-    outcome = namespace["outcome"]
-    assert outcome.status == "completed"
-    assert outcome.metrics["error"] == 0
-    assert 0.0 < float(outcome.metrics["PassRate"]) < 1.0
-    assert (outcome.folder / "EvalResult.jsonl").exists()
-    assert namespace["ask"]["QuestionId"] == "Q03"
-    assert "PassRate" in outcome.summary_text()
+    ns = _exec_notebook(NOTEBOOKS_DIR / "00_offline_quickstart.ipynb")
+
+    untuned_run = ns["untuned_run"]
+    tuned_run = ns["tuned_run"]
+    assert untuned_run.status == "completed"
+    assert tuned_run.status == "completed"
+    assert untuned_run.metrics["error"] == 0
+    assert tuned_run.metrics["error"] == 0
+    assert float(tuned_run.metrics["PassRate"]) > float(untuned_run.metrics["PassRate"])
+    assert (tuned_run.folder / "EvalResult.jsonl").exists()
+    assert ns["ask"]["QuestionId"] == "Q03"
+    assert len(ns["q03_queries"]) >= 1
+    assert ns["diff"]["improvements"]
+    assert ns["diff"]["regressions"] == []
+    assert 0.0 <= float(ns["diff"]["mcnemar_p"]) <= 1.0
+    assert ns["tuned_stats"]["wilson_low"] <= ns["tuned_stats"]["wilson_high"]
+
+    report_path = Path(ns["report_path"])
+    assert report_path.exists()
+    assert report_path.as_posix().endswith("build/notebook-runs/nb00-tuned/report.html")
+    html_text = report_path.read_text(encoding="utf-8")
+    assert "<!doctype html>" in html_text.lower()
+    assert "McNemar" in html_text
+    assert "PassRate" in tuned_run.summary_text()
+
+
+def test_stage1_to_stage3_notebooks_offline_execution_and_fail_closed_guards(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Ambient env vars present during offline passes: notebooks must stay in offline_mock.
+    monkeypatch.setenv("TENANT_ID", "11111111-2222-3333-4444-555555555555")
+    monkeypatch.setenv("CLIENT_ID", "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
+    monkeypatch.setenv("TEST_USER_UPN", "ambient.user@contoso.com")
+
+    # Stage 1: Basic scheduled Q&A automation (Crawl)
+    # Even when a Fabric Spark session is attached, offline_mock NEVER appends to Lakehouse Delta!
+    class _ForbiddenSpark:
+        def __init__(self) -> None:
+            self.called = False
+
+        def createDataFrame(self, *_args: Any, **_kwargs: Any) -> Any:
+            self.called = True
+            raise AssertionError("Lakehouse Delta write must NEVER execute in offline_mock mode")
+
+    stage1_dir = tmp_path / "stage1"
+    stage1_dir.mkdir()
+    monkeypatch.chdir(stage1_dir)
+    fake_spark = _ForbiddenSpark()
+    ns1 = _exec_notebook(
+        NOTEBOOKS_DIR / "01_stage1_basic_qa_automation.ipynb",
+        extra_globals={"spark": fake_spark},
+    )
+    assert ns1["EXECUTION_MODE"] == "offline_mock"
+    assert ns1["PUBLISH_TO_LAKEHOUSE"] is False
+    assert ns1["lakehouse_written"] is False
+    assert fake_spark.called is False
+    assert len(ns1["rows"]) == 8
+    assert all(r["verdict"] in ("PASS", "FAIL", "INCONCLUSIVE") for r in ns1["rows"])
+    jsonl_out = stage1_dir / "build" / "notebook-runs" / "stage1-qa-results.jsonl"
+    csv_out = stage1_dir / "build" / "notebook-runs" / "stage1-qa-results.csv"
+    assert jsonl_out.exists() and len(jsonl_out.read_text(encoding="utf-8").splitlines()) == 8
+    assert csv_out.exists()
+    with csv_out.open(encoding="utf-8", newline="") as f:
+        assert len(list(csv.DictReader(f))) == 8
+
+    # Even if PUBLISH_TO_LAKEHOUSE is flipped True in offline_mock, Spark Lakehouse write remains gated off
+    ns1_pub = _exec_notebook(
+        NOTEBOOKS_DIR / "01_stage1_basic_qa_automation.ipynb",
+        patches={"PUBLISH_TO_LAKEHOUSE = False": "PUBLISH_TO_LAKEHOUSE = True"},
+        extra_globals={"spark": fake_spark},
+    )
+    assert ns1_pub["lakehouse_written"] is False
+    assert fake_spark.called is False
+
+    # Stage 2: Semantic model & Fabric IQ AI-readiness tuning (Walk)
+    stage2_dir = tmp_path / "stage2"
+    stage2_dir.mkdir()
+    monkeypatch.chdir(stage2_dir)
+    ns2 = _exec_notebook(NOTEBOOKS_DIR / "02_stage2_ai_readiness_tuning.ipynb")
+    assert ns2["EXECUTION_MODE"] == "offline_mock"
+    assert ns2["untuned_run"].status == "completed"
+    assert ns2["tuned_run"].status == "completed"
+    assert ns2["mcp_run"].status == "completed"
+    assert any(r.get("RoutingEvidence") == "engine+citations" for r in ns2["tuned_run"].results)
+    assert all(r.get("RoutingEvidence") == "tool_call" for r in ns2["mcp_run"].results)
+    assert len(ns2["rescored_rows"]) == 8
+    assert float(ns2["rescored_metrics"]["PassRate"]) < float(ns2["tuned_run"].metrics["PassRate"])
+    assert ns2["comparison"]["complete"] is True
+    assert ns2["comparison"]["improvements"]
+    assert ns2["comparison"]["regressions"] == []
+    assert 0.0 <= float(ns2["comparison"]["mcnemar_p"]) <= 1.0
+    assert Path(ns2["report_path"]).exists()
+
+    # Stage 3: Continuous evaluation, Eventhouse, GA Fabric Apps Scorecard & optional Foundry (Run)
+    stage3_dir = tmp_path / "stage3"
+    stage3_dir.mkdir()
+    monkeypatch.chdir(stage3_dir)
+    ns3 = _exec_notebook(NOTEBOOKS_DIR / "03_stage3_continuous_eval_and_foundry.ipynb")
+    assert ns3["EXECUTION_MODE"] == "offline_mock"
+    assert ns3["APPLY_CLOUD_MUTATIONS"] is False
+    assert ns3["PUBLISH_TO_EVENTHOUSE"] is False
+    for tbl in TABLES:
+        assert f".create-merge table {tbl} " in ns3["ddl_text"]
+    assert ns3["sync_result"]["status"] == "dry_run"
+    assert len(ns3["outcomes"]) == 3
+    assert ns3["total_duplicates"] == 0
+    bundle_path = Path(ns3["bundle_path"])
+    assert bundle_path.exists()
+    backends_seen = {r["Backend"] for r in ns3["bundle"]["tables"]["EvalResult"]}
+    assert backends_seen == {"fabric-native", "foundry"}
+
+    # Stage 3 honors Fabric/Papermill golden_set parameter override
+    custom_golden = stage3_dir / "mini_golden.yaml"
+    custom_golden.write_text(
+        "version: 2\n"
+        "name: mini\n"
+        "questions:\n"
+        "  - id: M01\n"
+        "    question: What was gross revenue?\n"
+        "    category: kpi\n"
+        "    case_type: scalar\n"
+        "    expected_artifact: Sales Analytics\n"
+        "    expected_model: Sales Analytics\n"
+        "    expected_value: 100.0\n"
+        "    unit: currency\n",
+        encoding="utf-8",
+    )
+    ns3_custom = _exec_notebook(
+        NOTEBOOKS_DIR / "03_stage3_continuous_eval_and_foundry.ipynb",
+        patches={'golden_set = ""': f"golden_set = {str(custom_golden)!r}"},
+    )
+    assert len(ns3_custom["bundle"]["tables"]["EvalQuestion"]) == 3  # 1 question x 3 simulated runs
+
+    # Fail-closed validation when live modes or cloud mutations are requested without credentials
+    _clear_live_env(monkeypatch)
+    fail_dir = tmp_path / "fail_closed"
+    fail_dir.mkdir()
+    monkeypatch.chdir(fail_dir)
+
+    with pytest.raises(RuntimeError, match="Refusing to fall back"):
+        _exec_notebook(
+            NOTEBOOKS_DIR / "01_stage1_basic_qa_automation.ipynb",
+            patches={'EXECUTION_MODE = "offline_mock"': 'EXECUTION_MODE = "live_copilot_chat"'},
+        )
+    with pytest.raises(RuntimeError, match="Refusing to fall back"):
+        _exec_notebook(
+            NOTEBOOKS_DIR / "02_stage2_ai_readiness_tuning.ipynb",
+            patches={'EXECUTION_MODE = "offline_mock"': 'EXECUTION_MODE = "live_copilot_chat"'},
+        )
+    with pytest.raises(RuntimeError, match="Fabric IQ MCP Streamable HTTP"):
+        _exec_notebook(
+            NOTEBOOKS_DIR / "02_stage2_ai_readiness_tuning.ipynb",
+            patches={'EXECUTION_MODE = "offline_mock"': 'EXECUTION_MODE = "mcp_control_arm"'},
+        )
+    # Even with credentials present, mcp_control_arm fails closed without MCP_AGENT_RUNNER
+    monkeypatch.setenv("TENANT_ID", "11111111-2222-3333-4444-555555555555")
+    monkeypatch.setenv("CLIENT_ID", "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
+    monkeypatch.setenv("TEST_USER_UPN", "eval.tester@contoso.com")
+    with pytest.raises(RuntimeError, match="MCP_AGENT_RUNNER"):
+        _exec_notebook(
+            NOTEBOOKS_DIR / "02_stage2_ai_readiness_tuning.ipynb",
+            patches={'EXECUTION_MODE = "offline_mock"': 'EXECUTION_MODE = "mcp_control_arm"'},
+        )
+    _clear_live_env(monkeypatch)
+    with pytest.raises(ValueError, match="APPLY_CLOUD_MUTATIONS=True"):
+        _exec_notebook(
+            NOTEBOOKS_DIR / "03_stage3_continuous_eval_and_foundry.ipynb",
+            patches={"apply_cloud_mutations = False": "apply_cloud_mutations = True"},
+        )
+    with pytest.raises(ValueError, match="PUBLISH_TO_EVENTHOUSE=True"):
+        _exec_notebook(
+            NOTEBOOKS_DIR / "03_stage3_continuous_eval_and_foundry.ipynb",
+            patches={"publish_to_eventhouse = False": "publish_to_eventhouse = True"},
+        )
+    with pytest.raises(RuntimeError, match="Refusing to fall back"):
+        _exec_notebook(
+            NOTEBOOKS_DIR / "03_stage3_continuous_eval_and_foundry.ipynb",
+            patches={'execution_mode = "offline_mock"': 'execution_mode = "live_copilot_chat"'},
+        )
 
 
 def test_v2_cli_subcommands_and_m365_eval_interop(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

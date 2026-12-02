@@ -247,9 +247,11 @@ export interface ResultFilter {
   backend?: string; // 'all' or a backend name
   sinceDays?: number;
   now?: Date;
-  runId?: string;
+  runId?: string; // 'all' or a specific runId
+  target?: string; // 'all' or a specific target
   surface?: string; // 'all' | 'live' | 'simulated' | specific surface name
   runSurfaces?: Map<string, string>;
+  runTargets?: Map<string, string>;
 }
 
 export function isLiveSurface(surface: string | null | undefined): boolean {
@@ -262,13 +264,20 @@ function matchesSurfaceFilter(actualSurface: string | null | undefined, filterSu
   return (actualSurface ?? '') === filterSurface;
 }
 
+export function effectiveRunTarget(run: Pick<EvalRunRow, 'target' | 'surface'>): string {
+  return nonEmptyId(run.target) ?? nonEmptyId(run.surface) ?? '';
+}
+
 export function filterResults(rows: readonly EvalResultRow[], f: ResultFilter): EvalResultRow[] {
   const since = f.sinceDays ? time(f.now ?? new Date()) - f.sinceDays * 86400000 : null;
   return rows.filter((r) => {
     if (f.backend && f.backend !== 'all' && r.backend !== f.backend) return false;
-    if (f.runId && r.runId !== f.runId) return false;
+    if (f.runId && f.runId !== 'all' && r.runId !== f.runId) return false;
     if (since !== null && time(r.askStartUtc) < since) return false;
     if (f.surface && f.surface !== 'all' && f.runSurfaces && !matchesSurfaceFilter(f.runSurfaces.get(r.runId ?? ''), f.surface)) {
+      return false;
+    }
+    if (f.target && f.target !== 'all' && f.runTargets && (f.runTargets.get(r.runId ?? '') ?? '') !== f.target) {
       return false;
     }
     return true;
@@ -285,6 +294,83 @@ function mean(values: readonly (number | null)[]): number | null {
   return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
 }
 
+export type RoutingEvidenceTier = 'engine+citations' | 'tool_call' | 'citations-only' | 'unverified';
+
+export interface RoutingEvidenceCounts {
+  'engine+citations': number;
+  tool_call: number;
+  'citations-only': number;
+  unverified: number;
+  total: number;
+}
+
+function classifyRoutingEvidence(row: EvalResultRow): RoutingEvidenceTier {
+  const explicit = nonEmptyId(row.routingEvidence)?.toLowerCase() ?? null;
+  if (explicit === 'engine+citations' || explicit === 'engine-only') return 'engine+citations';
+  if (explicit === 'tool_call' || explicit === 'tool-call') return 'tool_call';
+  if (explicit === 'citations-only') return 'citations-only';
+  if (explicit === 'unverified') return 'unverified';
+  if (traceObserved(row)) return 'engine+citations';
+  if (row.traceStatus === 'disabled' || (row.powerBiCited ?? 0) > 0 || Boolean(row.citedArtifacts)) {
+    return 'citations-only';
+  }
+  return 'unverified';
+}
+
+/** Counts across routing evidence tiers, mapping legacy traceStatus='observed'|'complete' when routingEvidence is null. */
+export function routingEvidenceCounts(rows: readonly EvalResultRow[]): RoutingEvidenceCounts {
+  const counts: RoutingEvidenceCounts = {
+    'engine+citations': 0,
+    tool_call: 0,
+    'citations-only': 0,
+    unverified: 0,
+    total: 0,
+  };
+  const asks = primaryTrialRows(latestResults(rows), 'all');
+  for (const r of asks) {
+    const tier = classifyRoutingEvidence(r);
+    counts[tier] += 1;
+    counts.total += 1;
+  }
+  return counts;
+}
+
+function groupQuestionTrials(rows: readonly EvalResultRow[]): Map<string, EvalResultRow[]> {
+  const groups = new Map<string, EvalResultRow[]>();
+  for (const r of rows) {
+    const key = `${r.runId ?? ''}|${r.backend ?? ''}|${r.questionId ?? r.askId ?? ''}`;
+    const list = groups.get(key) ?? [];
+    list.push(r);
+    groups.set(key, list);
+  }
+  return groups;
+}
+
+/** Exact empirical share of questions where EVERY executed attempt passed (distinct from passPowK = (c/n)^k). */
+export function observedAllPassRate(rows: readonly EvalResultRow[]): number | null {
+  const scores = latestResults(rows);
+  if (!scores.length) return null;
+  const groups = groupQuestionTrials(scores);
+  if (!groups.size) return null;
+  let allPassed = 0;
+  for (const trials of groups.values()) {
+    if (trials.every((r) => resultVerdict(r) === 'PASS')) allPassed += 1;
+  }
+  return allPassed / groups.size;
+}
+
+function macroPassAt1(rows: readonly EvalResultRow[]): number | null {
+  if (!rows.length) return null;
+  const groups = groupQuestionTrials(rows);
+  if (!groups.size) return null;
+  let sum = 0;
+  for (const trials of groups.values()) {
+    const passed = trials.filter((r) => resultVerdict(r) === 'PASS').length;
+    sum += passAtK(trials.length, passed, 1);
+  }
+  return sum / groups.size;
+}
+
 export interface Kpis {
   asks: number;
   scores: number;
@@ -293,6 +379,11 @@ export interface Kpis {
   inconclusive: number;
   error: number;
   passRate: number | null;
+  wilsonLow: number | null;
+  wilsonHigh: number | null;
+  passAt1: number | null;
+  observedAllPassRate: number | null;
+  routingEvidence: RoutingEvidenceCounts;
   valueAccuracy: number | null;
   artifactAccuracy: number | null;
   modelAccuracy: number | null;
@@ -310,18 +401,25 @@ export function kpis(rows: readonly EvalResultRow[], complete = true): Kpis {
   const scores = latestResults(rows);
   const n = scores.length;
   const count = (v: Verdict) => scores.filter((r) => resultVerdict(r) === v).length;
+  const passCount = count('PASS');
   const ok = scores.filter((r) => resultVerdict(r) !== 'ERROR');
   const answers = answerObservations(scores);
   const traced = answers.filter((r) => r.traceStatus && r.traceStatus !== 'disabled');
   const captured = traced.filter(traceObserved);
+  const [wilsonLow, wilsonHigh] = complete && n > 0 ? wilsonInterval(passCount, n) : [null, null];
   return {
     asks: new Set(scores.map(askKey)).size,
     scores: n,
-    pass: count('PASS'),
+    pass: passCount,
     fail: count('FAIL'),
     inconclusive: count('INCONCLUSIVE'),
     error: count('ERROR'),
-    passRate: complete && n ? count('PASS') / n : null,
+    passRate: complete && n ? passCount / n : null,
+    wilsonLow,
+    wilsonHigh,
+    passAt1: complete && n ? macroPassAt1(scores) : null,
+    observedAllPassRate: complete && n ? observedAllPassRate(scores) : null,
+    routingEvidence: routingEvidenceCounts(scores),
     valueAccuracy: complete ? accuracy(ok.map((r) => r.valueScore)) : null,
     artifactAccuracy: complete ? accuracy(ok.map((r) => r.artifactScore)) : null,
     modelAccuracy: complete ? accuracy(ok.map(modelScore)) : null,
@@ -417,6 +515,7 @@ export interface RunPoint {
   asks: number;
   passRate: number | null;
   passPowK: number | null;
+  observedAllPassRate: number | null;
   wilsonLow: number | null;
   wilsonHigh: number | null;
   valueAccuracy: number | null;
@@ -467,7 +566,7 @@ export function runSeries(results: readonly EvalResultRow[], runs: readonly Eval
     const firstAsk = rows.reduce<Date | null>((m, r) => (r.askStartUtc && (!m || r.askStartUtc < m) ? r.askStartUtc : m), null);
     points.push({
       runId, backend: rowBackend, verdicts, asks: k.asks, complete, expectedAsks: coverage?.expectedAsks ?? null,
-      passRate: k.passRate, passPowK: computedPassPowK, wilsonLow: wLow, wilsonHigh: wHigh,
+      passRate: k.passRate, passPowK: computedPassPowK, observedAllPassRate: k.observedAllPassRate, wilsonLow: wLow, wilsonHigh: wHigh,
       valueAccuracy: k.valueAccuracy, artifactAccuracy: k.artifactAccuracy, modelAccuracy: k.modelAccuracy,
       latencyP50: k.latencyP50, latencyP95: k.latencyP95, runName: run?.runName ?? runId,
       startedUtc: run?.startedUtc ?? firstAsk, surface: run?.surface ?? '',
@@ -493,6 +592,7 @@ export interface RunSummary {
   k: number;
   passRate: number | null;
   passPowK: number | null;
+  observedAllPassRate: number | null;
   wilsonLow: number | null;
   wilsonHigh: number | null;
   valueAccuracy: number | null;
@@ -564,6 +664,7 @@ export function runSummaries(
       k: kAttempts,
       passRate: hasRows ? k.passRate : (run?.passRate ?? null),
       passPowK: computedPassPowK,
+      observedAllPassRate: hasRows ? k.observedAllPassRate : (run?.passPowK ?? null),
       wilsonLow: wLow,
       wilsonHigh: wHigh,
       valueAccuracy: hasRows ? k.valueAccuracy : (run?.valueAccuracy ?? null),
@@ -646,13 +747,26 @@ export function selectView(data: EvalData, filters: ResultFilter) {
   const sampleTime = Math.max(0, ...data.results.map((r) => time(r.askStartUtc)), ...allRuns.map((r) => time(r.startedUtc)));
   const now = filters.now ?? (data.source === 'sample' && sampleTime ? new Date(sampleTime) : new Date());
   const runSurfaces = new Map(allRuns.map((r) => [r.runId ?? '', r.surface ?? '']));
-  const results = filterResults(latestResults(data.results), { ...filters, now, runSurfaces });
-  const resultRunIds = new Set(results.map((r) => r.runId));
+  const runTargets = new Map(allRuns.map((r) => [r.runId ?? '', effectiveRunTarget(r)]));
+  const availableTargets = [...new Set(allRuns.map(effectiveRunTarget).filter(Boolean))].sort();
+  const dedupedAllResults = latestResults(data.results);
+  const poolResults = filterResults(dedupedAllResults, {
+    ...filters,
+    runId: 'all',
+    now,
+    runSurfaces,
+    runTargets,
+  });
+  const poolResultRunIds = new Set(poolResults.map((r) => r.runId));
   const since = filters.sinceDays ? now.getTime() - filters.sinceDays * 86400000 : 0;
-  const runs = allRuns.filter((r) =>
-    (time(r.startedUtc) >= since || resultRunIds.has(r.runId))
+  const availableRuns = allRuns.filter((r) =>
+    (time(r.startedUtc) >= since || poolResultRunIds.has(r.runId))
     && matchesSurfaceFilter(r.surface, filters.surface)
+    && (!filters.target || filters.target === 'all' || effectiveRunTarget(r) === filters.target)
     && (!filters.backend || filters.backend === 'all' || runBackends(r, filters.backend).length > 0));
+  const results = filterResults(dedupedAllResults, { ...filters, now, runSurfaces, runTargets });
+  const resultRunIds = new Set(results.map((r) => r.runId));
+  const runs = availableRuns.filter((r) => !filters.runId || filters.runId === 'all' || r.runId === filters.runId);
   const runIds = new Set([...runs.map((r) => r.runId), ...resultRunIds]);
   const questions = dedupeQuestions(data.questions.filter((q) => runIds.has(q.runId)));
   const coverage = runs.map((r) => runCoverage(r, results, questions, filters.backend));
@@ -661,10 +775,313 @@ export function selectView(data: EvalData, filters: ResultFilter) {
   const asks = new Set(results.map(askKey));
   return {
     results, runs, questions, coverage, incomplete,
+    availableTargets,
+    availableRuns,
     points: runSeries(results, runs, questions, filters.backend, data.truncated),
     summaries: runSummaries(runs, results, filters.backend),
     queries: dedupeQueries(data.queries.filter((q) => asks.has(askKey(q)))),
     events: dedupeEvents(data.events.filter((e) => runIds.has(e.runId))),
+  };
+}
+
+export type CompareRowStatus =
+  | 'improved'
+  | 'regressed'
+  | 'unchanged-pass'
+  | 'unchanged-fail'
+  | 'missing-in-candidate'
+  | 'missing-in-baseline';
+
+export type GateVerdict = 'PASS' | 'FAIL' | 'INCOMPLETE';
+
+export interface CompareRunsOptions {
+  plannedAttempts?: number;
+}
+
+export interface CompareQuestionRow {
+  questionId: string;
+  question: string;
+  baselineVerdict: Verdict | 'MISSING';
+  candidateVerdict: Verdict | 'MISSING';
+  status: CompareRowStatus;
+  baselineAttempts: number;
+  candidateAttempts: number;
+  incompleteAttempts: boolean;
+  baselineValue: number | null;
+  candidateValue: number | null;
+  baselineAnswer: string | null;
+  candidateAnswer: string | null;
+}
+
+export interface RunComparison {
+  baselineQuestionIds: string[];
+  candidateQuestionIds: string[];
+  sharedQuestionIds: string[];
+  expectedQuestionIds: string[];
+  missingInCandidate: string[];
+  missingInBaseline: string[];
+  plannedAttempts: number;
+  incompleteInCandidate: string[];
+  incompleteInBaseline: string[];
+  complete: boolean;
+  pairedBaselinePassRate: number | null;
+  pairedCandidatePassRate: number | null;
+  pairedDeltaPassRate: number | null;
+  baselineWilson: [number, number];
+  candidateWilson: [number, number];
+  improvements: string[];
+  regressions: string[];
+  unchangedPass: string[];
+  unchangedFail: string[];
+  mcnemarP: number;
+  significant: boolean;
+  gateVerdict: GateVerdict;
+  rows: CompareQuestionRow[];
+}
+
+function distinctAttemptCount(rows: readonly EvalResultRow[] | undefined): number {
+  if (!rows || rows.length === 0) return 0;
+  return new Set(rows.map((r) => r.attempt ?? 1)).size;
+}
+
+function summarizeQuestionOutcome(rows: readonly EvalResultRow[]): {
+  verdict: Verdict;
+  passed: boolean;
+  value: number | null;
+  answer: string | null;
+  question: string;
+} {
+  const sorted = [...rows].sort((a, b) => time(a.askStartUtc) - time(b.askStartUtc));
+  const latest = sorted[sorted.length - 1];
+  const verdicts = sorted.map(resultVerdict);
+  const allPass = verdicts.every((v) => v === 'PASS');
+  let verdict: Verdict;
+  if (verdicts.length === 1) {
+    verdict = verdicts[0];
+  } else if (allPass) {
+    verdict = 'PASS';
+  } else if (verdicts.includes('FAIL')) {
+    verdict = 'FAIL';
+  } else if (verdicts.includes('ERROR')) {
+    verdict = 'ERROR';
+  } else {
+    verdict = 'INCONCLUSIVE';
+  }
+  return {
+    verdict,
+    passed: allPass,
+    value: latest?.extractedValue ?? null,
+    answer: latest?.answerPreview ?? latest?.error ?? null,
+    question: latest?.question ?? '',
+  };
+}
+
+/**
+ * Completeness-checked paired comparison between a baseline run and candidate run.
+ * Computes question-level paired pass rates strictly on sharedQuestionIds so dropping
+ * failed questions or missing planned attempts never inflates lift or passes the gate.
+ */
+export function compareRuns(
+  baselineResults: readonly EvalResultRow[],
+  candidateResults: readonly EvalResultRow[],
+  baselineQuestions?: readonly EvalQuestionRow[],
+  candidateQuestions?: readonly EvalQuestionRow[],
+  options?: CompareRunsOptions,
+): RunComparison {
+  const plannedAttempts = Math.max(1, Math.floor(options?.plannedAttempts ?? 1));
+  const baseRows = primaryTrialRows(latestResults(baselineResults), 'all');
+  const candRows = primaryTrialRows(latestResults(candidateResults), 'all');
+
+  const baseByQ = new Map<string, EvalResultRow[]>();
+  for (const r of baseRows) {
+    const qid = nonEmptyId(r.questionId) ?? nonEmptyId(r.askId);
+    if (!qid) continue;
+    const list = baseByQ.get(qid) ?? [];
+    list.push(r);
+    baseByQ.set(qid, list);
+  }
+  const candByQ = new Map<string, EvalResultRow[]>();
+  for (const r of candRows) {
+    const qid = nonEmptyId(r.questionId) ?? nonEmptyId(r.askId);
+    if (!qid) continue;
+    const list = candByQ.get(qid) ?? [];
+    list.push(r);
+    candByQ.set(qid, list);
+  }
+
+  const questionTextById = new Map<string, string>();
+  for (const q of [...(baselineQuestions ?? []), ...(candidateQuestions ?? [])]) {
+    const qid = nonEmptyId(q.questionId);
+    if (qid && q.question && !questionTextById.has(qid)) questionTextById.set(qid, q.question);
+  }
+
+  const baselineQuestionIds = [...baseByQ.keys()].sort();
+  const candidateQuestionIds = [...candByQ.keys()].sort();
+  const baseSet = new Set(baselineQuestionIds);
+  const candSet = new Set(candidateQuestionIds);
+  const sharedQuestionIds = baselineQuestionIds.filter((id) => candSet.has(id));
+
+  const rosterIds = new Set<string>();
+  const hasRoster = Boolean((baselineQuestions && baselineQuestions.length > 0) || (candidateQuestions && candidateQuestions.length > 0));
+  if (hasRoster) {
+    for (const q of baselineQuestions ?? []) {
+      const qid = nonEmptyId(q.questionId);
+      if (qid) rosterIds.add(qid);
+    }
+    for (const q of candidateQuestions ?? []) {
+      const qid = nonEmptyId(q.questionId);
+      if (qid) rosterIds.add(qid);
+    }
+  }
+  for (const id of baselineQuestionIds) rosterIds.add(id);
+  for (const id of candidateQuestionIds) rosterIds.add(id);
+  const expectedQuestionIds = [...rosterIds].sort();
+
+  const missingInCandidate = expectedQuestionIds.filter((id) => !candSet.has(id));
+  const missingInBaseline = expectedQuestionIds.filter((id) => !baseSet.has(id));
+  const incompleteInCandidate = sharedQuestionIds.filter((id) => distinctAttemptCount(candByQ.get(id)) < plannedAttempts);
+  const incompleteInBaseline = sharedQuestionIds.filter((id) => distinctAttemptCount(baseByQ.get(id)) < plannedAttempts);
+  const complete =
+    sharedQuestionIds.length > 0 &&
+    missingInCandidate.length === 0 &&
+    missingInBaseline.length === 0 &&
+    incompleteInCandidate.length === 0 &&
+    incompleteInBaseline.length === 0;
+
+  const improvements: string[] = [];
+  const regressions: string[] = [];
+  const unchangedPass: string[] = [];
+  const unchangedFail: string[] = [];
+  const rows: CompareQuestionRow[] = [];
+
+  let sharedBasePass = 0;
+  let sharedCandPass = 0;
+
+  for (const qid of expectedQuestionIds) {
+    const bList = baseByQ.get(qid);
+    const cList = candByQ.get(qid);
+    const bAttempts = distinctAttemptCount(bList);
+    const cAttempts = distinctAttemptCount(cList);
+    const bOut = bList ? summarizeQuestionOutcome(bList) : null;
+    const cOut = cList ? summarizeQuestionOutcome(cList) : null;
+    const question = cOut?.question || bOut?.question || questionTextById.get(qid) || '';
+
+    if (bOut && cOut) {
+      if (bOut.passed) sharedBasePass += 1;
+      if (cOut.passed) sharedCandPass += 1;
+      let status: CompareRowStatus;
+      if (!bOut.passed && cOut.passed) {
+        status = 'improved';
+        improvements.push(qid);
+      } else if (bOut.passed && !cOut.passed) {
+        status = 'regressed';
+        regressions.push(qid);
+      } else if (bOut.passed && cOut.passed) {
+        status = 'unchanged-pass';
+        unchangedPass.push(qid);
+      } else {
+        status = 'unchanged-fail';
+        unchangedFail.push(qid);
+      }
+      rows.push({
+        questionId: qid,
+        question,
+        baselineVerdict: bOut.verdict,
+        candidateVerdict: cOut.verdict,
+        status,
+        baselineAttempts: bAttempts,
+        candidateAttempts: cAttempts,
+        incompleteAttempts: bAttempts < plannedAttempts || cAttempts < plannedAttempts,
+        baselineValue: bOut.value,
+        candidateValue: cOut.value,
+        baselineAnswer: bOut.answer,
+        candidateAnswer: cOut.answer,
+      });
+    } else if (!cOut) {
+      rows.push({
+        questionId: qid,
+        question,
+        baselineVerdict: bOut ? bOut.verdict : 'MISSING',
+        candidateVerdict: 'MISSING',
+        status: 'missing-in-candidate',
+        baselineAttempts: bAttempts,
+        candidateAttempts: 0,
+        incompleteAttempts: false,
+        baselineValue: bOut?.value ?? null,
+        candidateValue: null,
+        baselineAnswer: bOut?.answer ?? null,
+        candidateAnswer: null,
+      });
+    } else {
+      rows.push({
+        questionId: qid,
+        question,
+        baselineVerdict: 'MISSING',
+        candidateVerdict: cOut.verdict,
+        status: 'missing-in-baseline',
+        baselineAttempts: 0,
+        candidateAttempts: cAttempts,
+        incompleteAttempts: false,
+        baselineValue: null,
+        candidateValue: cOut.value,
+        baselineAnswer: null,
+        candidateAnswer: cOut.answer,
+      });
+    }
+  }
+
+  const pairedCount = sharedQuestionIds.length;
+  const pairedBaselinePassRate = pairedCount > 0 ? sharedBasePass / pairedCount : null;
+  const pairedCandidatePassRate = pairedCount > 0 ? sharedCandPass / pairedCount : null;
+  const pairedDeltaPassRate = pairedBaselinePassRate !== null && pairedCandidatePassRate !== null
+    ? pairedCandidatePassRate - pairedBaselinePassRate
+    : null;
+  const baselineWilson = wilsonInterval(sharedBasePass, pairedCount);
+  const candidateWilson = wilsonInterval(sharedCandPass, pairedCount);
+  const mcnemarP = mcnemarExactP(regressions.length, improvements.length);
+  const significant = mcnemarP < 0.05;
+
+  const candidateHasErrorsOrInconclusive = candRows.some((r) => {
+    const v = resultVerdict(r);
+    return v === 'ERROR' || v === 'INCONCLUSIVE';
+  });
+  const candidateHasCriticalFailure = candRows.some(
+    (r) => String(r.criticality ?? '').toLowerCase() === 'critical' && resultVerdict(r) !== 'PASS',
+  );
+
+  let gateVerdict: GateVerdict;
+  if (!complete || candidateHasErrorsOrInconclusive) {
+    gateVerdict = 'INCOMPLETE';
+  } else if (candidateHasCriticalFailure || regressions.length > 0 || (pairedCandidatePassRate ?? 0) < 0.85) {
+    gateVerdict = 'FAIL';
+  } else {
+    gateVerdict = 'PASS';
+  }
+
+  return {
+    baselineQuestionIds,
+    candidateQuestionIds,
+    sharedQuestionIds,
+    expectedQuestionIds,
+    missingInCandidate,
+    missingInBaseline,
+    plannedAttempts,
+    incompleteInCandidate,
+    incompleteInBaseline,
+    complete,
+    pairedBaselinePassRate,
+    pairedCandidatePassRate,
+    pairedDeltaPassRate,
+    baselineWilson,
+    candidateWilson,
+    improvements,
+    regressions,
+    unchangedPass,
+    unchangedFail,
+    mcnemarP,
+    significant,
+    gateVerdict,
+    rows,
   };
 }
 

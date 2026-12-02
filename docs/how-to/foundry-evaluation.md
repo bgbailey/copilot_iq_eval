@@ -7,12 +7,14 @@
 
 ## Prerequisites
 
-1. An Azure AI Foundry project endpoint (`https://<resource>.services.ai.azure.com/api/projects/<project>`) and deployed chat judge model (for example `gpt-4o`).
-2. `azure-ai-evaluation` and `azure-ai-projects` extras installed:
+1. An Azure AI Foundry project endpoint (`https://<resource>.services.ai.azure.com/api/projects/<project>`) and deployed chat judge model (for example `gpt-4o`). If evaluating Foundry Agents connected to Fabric, note Microsoft Foundry Agents' `fabric_iq_preview` tool via OneLake endpoint discovery (replacing the retiring legacy Fabric Data Agent custom tool, `R17`).
+2. `azure-ai-evaluation` (`1.18.12`) and `azure-ai-projects` (`2.11.0`, requiring `openai>=3`) extras installed—keep this in a separate virtual environment from `fabric-data-agent-sdk==0.1.36a0` (`openai<3`, `azure-identity==1.17.1`; see `R15` in [Platform Status](../reference/platform-status.md)):
 
    ```powershell
    python -m pip install -e ".[foundry,judge]"
    ```
+
+   See [`notebooks/03_stage3_continuous_eval_and_foundry.ipynb`](../../notebooks/03_stage3_continuous_eval_and_foundry.ipynb) for the full Stage 3 ("Run") notebook walkthrough.
 
 3. Azure credentials signed in to the target tenant (`az login --tenant <tenant-id>`) with `Azure AI Developer` role on the Foundry project.
 

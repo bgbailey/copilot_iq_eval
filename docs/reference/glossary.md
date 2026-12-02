@@ -22,7 +22,8 @@
 * **`display_rounded`**: `MatchKind` outcome where Copilot reports a human-scaled figure (such as `$12.8M` for `$12,840,000`) within `min(0.5 * ulp, |expected| * display_tol)`.
 * **`INCONCLUSIVE`**: Honest status indicating a required assertion lacked observable evidence (for example `model` gate active when Workspace Monitoring logs were unavailable). Never counted as `PASS`.
 * **`pass@1`**: Unbiased probability that a single attempt passes ($\frac{c}{n}$ averaged across test cases).
-* **`pass^k`**: Multi-trial reliability metric $(c / n)^k$ measuring the probability that **all $k$ independent attempts** pass.
+* **Observed all-attempt pass rate**: Empirical fraction of test cases where every observed trial passed ($c = n$ and $n > 0$).
+* **`pass^k`**: Multi-trial reliability estimator $(c / n)^k$ approximating the probability that **all $k$ independent attempts** pass (distinct from the empirical all-attempt pass fraction when $0 < c < n$).
 * **`RowId`**: Deterministic SHA-256 key (`sha256(run_id | table | natural_key)[:32]`) enabling idempotent retries and deduplicated Eventhouse views (`arg_max(IngestedAtUtc, *) by RowId`).
 * **`RoutingEvidence` (`engine+citations` | `engine-only` | `tool_call` | `citations-only` | `unverified`)**: Highest provenance tier observed for a turn (see [Evidence Tiers and Verdicts](../concepts/evidence-and-verdicts.md)).
 

@@ -1,15 +1,24 @@
 # Scorecard app (Fabric Apps)
 
-A Fabric app that shows how Copilot Chat performs on the golden set: accuracy, routing, the DAX Fabric IQ ran, and
-latency. It reads the evaluation tables from a lakehouse SQL analytics endpoint (the Eventhouse tables, shortcut
-through OneLake availability) and signs viewers in with Fabric SSO.
+A Fabric app (**Generally Available (GA)**, powered by `@microsoft/rayfin@1.36.2`) that shows how Copilot Chat and
+Fabric IQ perform on the golden set: accuracy with 95% Wilson confidence intervals, completeness-checked run
+comparisons, routing evidence provenance, engine DAX, latency, and optional full-BaaS workflows (release sign-offs,
+live delegated DAX verification, SQL metadata sync, and asynchronous notebook execution).
+
+It reads the five evaluation tables from a lakehouse SQL analytics endpoint (the Eventhouse tables, shortcut through
+OneLake availability) and signs viewers in with Fabric SSO.
 
 | Page | What it shows |
 |---|---|
-| Overview | Pass rate, correct value, right report cited, right model queried, decoy rate, latency, DAX per ask; pass-rate trend and verdicts by run; why asks fail; expected vs queried semantic models |
-| Questions | Each golden question's latest verdict, pass rate, routing stability and value spread. Select one to see Copilot's answer, citations, its own explanation, the judge's notes, an ask timeline and the DAX text |
-| Performance | Answer latency trend and distribution, independent answer/why round trips vs captured DAX work per question, harness stage timings, the slowest DAX queries |
-| Runs | Every run with its scoring backend, data source (live or simulated), accuracy, confidence interval, latency, and Foundry report link; cross-backend verdict agreement |
+| Overview | Pass rate with 95% Wilson CI, observed all-pass & `pass@1`, value/report/model accuracy, decoy rate, latency, DAX per ask, errors; pass-rate trend and verdicts by run; failure reasons; expected vs queried semantic models; **Evidence provenance (`RoutingEvidence`)** breakdown |
+| Compare | Completeness-checked baseline vs. candidate comparison strictly over shared `QuestionId`s (so dropped failures never inflate lift), Release Gate (`PASS` / `FAIL` / `INCOMPLETE`), 95% Wilson CIs, paired lift & discordant pairs, exact McNemar `p`-value, per-question diff table, and **Release Sign-Off (`ReviewNote`)** |
+| Questions | Each golden question's latest verdict, pass rate, routing stability, and value spread. Select one to inspect Copilot's answer, structured v2 expectations (`formatExpected`), metadata chips (`CaseType`, `MatchKind`, `RoutingEvidence`, `CorrelationConfidence`, `DAX CPU`), ask timeline, engine DAX, **Verify Reference DAX Live** (delegated viewer preview), and inline **Question Remediation Notes (`ReviewNote`)** |
+| Performance | Answer latency trend and distribution, independent answer/why round trips vs captured DAX work per question, harness stage timings, and the slowest DAX queries |
+| Runs | Every run with target, scoring backend, live/simulated badge, asks, pass rate, **Wilson 95% CI**, **Observed all-pass / `pass^k`**, latency, **Sign-off** badge, Foundry report link, and quick **Compare** jump |
+
+Header controls provide filtering by **Scored by** (Option 1 / Option 2 / Both), **Target**, **Run**, **Window**,
+and **Data** (Live / Simulated), plus **Sync SQL** and **Run Eval** actions backed by Rayfin Functions in full-BaaS
+deployments (and simulated end-to-end in offline sample mode).
 
 ## Screenshots (Simulated Sample Data)
 
@@ -17,9 +26,13 @@ through OneLake availability) and signs viewers in with Fabric SSO.
 
 ![Scorecard Overview tab](../docs/images/scorecard-overview.png)
 
-### Questions — Per-Question Stability, Answer, Citations & Engine DAX Inspector
+### Compare — Completeness-Checked Baseline vs. Candidate Diff, Release Gate & Sign-Off
 
-![Scorecard Questions tab with Q02 selected](../docs/images/scorecard-questions.png)
+![Scorecard Compare tab with paired McNemar diff and Release Sign-Off](../docs/images/scorecard-compare.png)
+
+### Questions — Per-Question Stability, Live Reference DAX Verification & Remediation Notes
+
+![Scorecard Questions tab with Q02 selected, live reference DAX verification, and remediation notes](../docs/images/scorecard-questions.png)
 
 ### Performance — Answer Latency, Stage Timings & Slowest DAX Queries
 
@@ -41,8 +54,9 @@ npm run dev          # opens the scorecard with app/overlay/public/sample-data/e
 ```
 
 In `app/standalone`, run `npm test`, `npm run typecheck`, and `npm run build`. The standalone preview forces sample
-mode and never signs in. It is an offline verification and UI preview environment rather than a live Fabric SSO or
-deployed-connector test.
+mode and never signs in. Every full-BaaS workflow (`ReviewNote` sign-offs/remediation persisted in `localStorage`,
+delegated `Verify Reference DAX Live` table preview, `Sync SQL`, and `Run Eval` async notebook job polling) is
+cleanly simulated offline so you can explore the complete UX locally before deploying to Fabric.
 
 Use **Node 22+** locally for the standalone preview (`"engines": { "node": ">=22.0.0" }`); CI runs on **Node 24 LTS**,
 which also matches the Rayfin **1.36.2** scaffold/SDK/CLI engine range
@@ -55,10 +69,14 @@ registry with package integrity checks. No registry address or credential is sto
 
 ## Deploy to Fabric
 
-Prerequisites: **Node 24 LTS**, Rayfin **1.36.2**, an Eventhouse configured with OneLake availability, and the
-corresponding lakehouse shortcuts (`python -m cfeval shortcuts ...`). Fabric Apps is a **preview with tenant and
-region availability gates**; having npm packages or a standalone build does not establish that hosted Apps is
-enabled for your tenant. Use the supported scaffold and publish flow below.
+Fabric Apps (Rayfin) is **Generally Available (GA)**. Confirm workspace permissions and region availability for your
+tenant, then choose either **`--minimal`** (read-only SQL analytics connector) or **`--full-baas`** (connector +
+managed Rayfin Data + UserDataFunctions + optional delegated semantic model connectors).
+
+Prerequisites: **Node 24 LTS**, `@microsoft/rayfin@1.36.2`, an Eventhouse configured with OneLake availability, and
+the corresponding lakehouse shortcuts (`python -m cfeval shortcuts ...`).
+
+### 1. Create the app and add the `evals` SQL analytics endpoint connector
 
 1. **Create the app** in a workspace on a Fabric capacity:
 
@@ -90,40 +108,121 @@ enabled for your tenant. Use the supported scaffold and publish flow below.
    `rayfin/connectors/evals/metadata.json`. Discovery must include all five tables and the app's required
    columns. Keep the connector name **`evals`**, which is the client contract.
 
-3. **Apply the overlay** from your clone of this repository:
+### 2. Choose deployment mode: `--minimal` vs `--full-baas`
+
+#### Option A — Minimal (read-only scorecard, connector only)
+
+```bash
+node <path to accelerator>/app/scripts/apply-overlay.mjs --project .
+```
+
+First it validates the actual discovered metadata, column mappings, and React frontend path. Missing, incompatible,
+or ambiguous metadata fails **before any project file is copied or replaced**. Then it copies `src/eval` and sample
+data, preserves the template `App.tsx` as `App.template.tsx`, points `src/eval/connectorSchema.ts` at
+`rayfin/connectors/evals/schema.ts`, and generates keyless read-only connector entities (`@role('authenticated', ['read'])`).
+In `--minimal` mode, write/trigger controls gracefully report that full-BaaS services are not configured instead of
+throwing.
+
+#### Option B — Full-BaaS (`--full-baas`: Data + Functions + Semantic Model connectors)
+
+1. **Enable Rayfin Data (`services.data`)** in `rayfin/rayfin.yml` (`enabled: true`, `dialect: mssql`). All `@text()`
+   columns on `app/baas/data/ReviewNote.ts` declare explicit `{ max: <n> }` bounds so SQL Server never emits
+   `NVARCHAR(MAX)` (which blocks GraphQL metadata generation). Direct viewer access is read-only
+   (`@role('authenticated', ['read'])`); mutations are restricted via Rayfin's typed policy DSL
+   (`claims.role.eq('admin').and(claims.email.eq(item.reviewer))`) so signed-in viewers cannot bypass
+   `submitReviewNote` or forge approvals with spoofed `reviewer` strings.
+2. **Initialize Rayfin Functions (`services.functions`) BEFORE running `--full-baas`**:
 
    ```bash
-   node <path to accelerator>/app/scripts/apply-overlay.mjs --project .
+   npx rayfin functions init
    ```
 
-   First it validates the actual discovered metadata, column mappings and React frontend path. Missing,
-   incompatible or ambiguous metadata fails **before any project file is copied or replaced**.
-   Then it copies `src/eval` and the sample data into the frontend, keeps the template's `App.tsx` as
-   `App.template.tsx` and renders the scorecard instead, points `src/eval/connectorSchema.ts` at
-   `rayfin/connectors/evals/schema.ts`, and generates the connector entity files from `metadata.json`
-   (keyless, read-only, `@role('authenticated', ['read'])`).
-   Reapplying intentionally refreshes the supplied overlay; use a separate scaffold folder, not this source tree.
+   Running `npx rayfin functions init` creates `host.json` and pins the CLI-matched
+   `@microsoft/fabric-user-data-functions` worker in `package.json`. If `services.functions.enabled` is `true` in
+   `rayfin/rayfin.yml` but `host.json` or `package.json` is missing from the Functions package root,
+   `apply-overlay.mjs --full-baas` fails fast instead of writing an incomplete package.
 
-4. **Run it locally** with `npx rayfin dev` if desired. This is a component check, not hosted SSO evidence.
+   Ensure `rayfin/rayfin.yml` configures:
 
-5. **Publish** with `npx rayfin up`, preserving the existing app identity on subsequent publishes. Open the
-   published app **through its Fabric portal item**, complete actual hosted SSO in the intended account/tenant,
-   and manually check fresh **Overview, Questions, Performance and Runs** with **Live** selected and the new run.
-   Keep a persistent same-window task/service/run/tenant/expected-user context before any sign-in; a guessed
-   ambient browser account is not identity verification. Set `DEMO_APP_URL` from this actual published link.
-   Do not present a local build, sample history, or another operator's existing app as public hosted evidence.
+   ```yaml
+   services:
+     data:
+       enabled: true
+       dialect: mssql
+     functions:
+       enabled: true
+       auth:
+         type: application
+       buildCommand: npm run build
+   ```
 
-### Who can see what
+3. **Configure server-side Functions allowlist environment variables** (all fail-closed if unset):
 
-By default the lakehouse connector reads as the **app identity** (the app item's owner), and anyone you share the
-app with sees the evaluation results. To make each viewer's own lakehouse permissions apply instead, set
-`auth.type: delegated` on the connector in `rayfin/rayfin.yml` before deploying.
+   | Environment variable | Required for | Description |
+   |---|---|---|
+   | `CFEVAL_ALLOWED_WORKSPACE_ID` | `triggerNotebookRun`, `getNotebookJobStatus`, `syncSqlEndpoint` | Single canonical Fabric workspace UUID allowed for server-side Fabric REST calls |
+   | `CFEVAL_ALLOWED_NOTEBOOK_IDS` | `triggerNotebookRun`, `getNotebookJobStatus` | Comma-separated allowlist of canonical Fabric notebook item UUIDs |
+   | `CFEVAL_ALLOWED_SQL_ENDPOINT_ID` | `syncSqlEndpoint` | Single canonical Lakehouse SQL analytics endpoint UUID |
+   | `CFEVAL_OPERATOR_UPNS` | `triggerNotebookRun`, `getNotebookJobStatus`, `syncSqlEndpoint` | Comma-separated lowercase UPN/email allowlist of authorized operators |
+   | `CFEVAL_APPROVER_UPNS` | `submitReviewNote` (`status: 'approved'`) | Comma-separated lowercase UPN/email allowlist required for release approvals (falls back to `CFEVAL_OPERATOR_UPNS`; fails closed if neither is set) |
+
+   Caller identity is read strictly from the server-verified Functions context (`ctx.user` / `ctx.claims` /
+   `ctx.identity`, or the runtime-injected `ctx.accessToken`), never from browser request arguments. `submitReviewNote`
+   stamps `id`, `reviewer`, and `createdAt` server-side before calling `ctx.getDataClient().ReviewNote.create(...)`.
+
+4. **(Optional) Add delegated `fabric-semanticmodel` connectors** for live reference DAX verification on the
+   **Questions** tab:
+
+   ```bash
+   npx rayfin connector add --type fabric-semanticmodel --workspace-id <workspace id> \
+     --item-id <semantic model item id> --name salesAnalytics --operations executeQuery
+   ```
+
+   Semantic model connectors support `auth.type: delegated` only. Run the printed `npm install` command so
+   `@microsoft/rayfin-connector-fabric-semanticmodel` is present in `package.json` and matches your Rayfin CLI version.
+   `apply-overlay.mjs --full-baas` wires a semantic model connector into `baasBindings.ts` only when both
+   `rayfin/connectors/<name>/schema.ts` and the `@microsoft/rayfin-connector-fabric-semanticmodel` dependency exist.
+
+5. **Apply the overlay with `--full-baas`**:
+
+   ```bash
+   node <path to accelerator>/app/scripts/apply-overlay.mjs --project . --full-baas
+   ```
+
+   In `--full-baas` mode, `apply-overlay.mjs` inspects `rayfin/rayfin.yml` and `package.json` so `baasBindings.ts`
+   reflects only services that are genuinely enabled and initialized:
+   - When `services.data.enabled: true`: copies `app/baas/data/ReviewNote.ts` and `schema.ts` into the Data source
+     folder and sets `hasData: true`.
+   - When `services.functions.enabled: true`: verifies `host.json` + `package.json` exist (failing fast otherwise),
+     copies `app/baas/functions/function_app.ts` (`triggerNotebookRun`, `getNotebookJobStatus`, `syncSqlEndpoint`,
+     `submitReviewNote`) into the Functions `src/` folder, and sets `hasFunctions: true`.
+   - Detects any ready `fabric-semanticmodel` connectors, emits `extraConnectorRuntimes: ConnectorsRuntime | undefined`,
+     and writes `src/eval/baasBindings.ts`. Disabled capabilities render disabled controls with inline guidance in the UI.
+
+### 3. Run locally and publish
+
+1. **Run locally** with `npx rayfin dev` (component check; not hosted SSO evidence).
+2. **Publish** with `npx rayfin up`, preserving existing app item IDs on subsequent publishes. Open the published app
+   **through its Fabric portal item**, complete hosted SSO in the intended account/tenant, and verify **Overview,
+   Compare, Questions, Performance, and Runs** with **Live** selected. Set `DEMO_APP_URL` from the actual published
+   link.
+
+### Identity boundaries (who can see and execute what)
+
+| Capability | Fabric Apps mechanism | Effective runtime identity | Permissions & data boundary |
+|---|---|---|---|
+| Evaluation telemetry (`EvalRun`, `EvalQuestion`, `EvalResult`, `FabricIqQuery`, `EvalEvent`) | `fabric-sqlanalytics` connector (`evals`, `read`) | **App identity** (app item owner) by default; or **delegated** if `auth.type: delegated` is set in `rayfin/rayfin.yml` | App identity reads shared evaluation tables for everyone with app access; switch to `delegated` to enforce per-viewer lakehouse SQL permissions |
+| Release sign-offs & question remediation notes (`ReviewNote`) | Rayfin Data `@entity()` (read) + `submitReviewNote` UserDataFunction (write) | **Caller identity** (server-stamped from authenticated Functions context; DAB policy enforces `admin` role + matching `claims.email` on mutations) | `@role('authenticated', ['read'])` restricts direct viewer access to read-only; writes go through `submitReviewNote`, which stamps `reviewer`/`createdAt` server-side and enforces `CFEVAL_APPROVER_UPNS` for `approved` decisions |
+| Live reference DAX verification (**Verify Reference DAX Live**) | `fabric-semanticmodel` connector (`executeQuery`) | **Delegated viewer** (signed-in user SSO + RLS, delegated-only) | Read-only check executed under the viewing user's own semantic model Build/Read permissions and Row-Level Security; never alters historical run verdicts |
+| Notebook evaluation trigger & SQL metadata sync (`Run Eval`, `Sync SQL`) | Rayfin `UserDataFunctions` (`AudienceType.Fabric`) | **App owner identity** (`services.functions.auth.type: application`) gated by `CFEVAL_OPERATOR_UPNS` + resource UUID allowlists | Fail-closed allowlists (`CFEVAL_ALLOWED_WORKSPACE_ID`, `CFEVAL_ALLOWED_NOTEBOOK_IDS`, `CFEVAL_ALLOWED_SQL_ENDPOINT_ID`, `CFEVAL_OPERATOR_UPNS`); server-side `ctx.Tokens.Fabric` calls Fabric Jobs API (`RunNotebook` with `execution_mode=live_copilot_chat` and `publish_to_eventhouse=true`) and SQL endpoint `refreshMetadata` without exposing tokens |
 
 ### Settings
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `VITE_EVAL_DATA` | `auto` | `auto`: live data after sign-in, with a sample-data button; `live`: live only; `sample`: the bundled sample, no sign-in |
+| `VITE_EVAL_NOTEBOOK_ID` | *(empty)* | Optional default Fabric Notebook item GUID prefilled in the **Run Eval** modal (`--full-baas`) |
+| `VITE_EVAL_SQL_ENDPOINT_ID` | *(empty)* | Optional Lakehouse SQL analytics endpoint GUID used by **Sync SQL** (`--full-baas`) |
 
 The Rayfin template sets `VITE_RAYFIN_API_URL`, `VITE_RAYFIN_PUBLISHABLE_KEY`, `VITE_FABRIC_WORKSPACE_ID`,
 `VITE_FABRIC_ITEM_ID` and `VITE_FABRIC_PORTAL_URL`.
@@ -140,9 +239,9 @@ are absent (or a row cap is reached). An absent score is **not** an invented FAI
 Read-only verification (`python -m cfeval verify ...`) checks all five exact per-run counts without re-running or
 re-scoring; the hosted browser checks above remain manual. Simulated history is explicitly labelled, and combined
 sample/live aggregates are separate from any single run's score.
-The header filters backend, time window and live/simulated history, not an individual run. Use the **Runs**
-table's matching run name/ID and its own score/ask counts to inspect a specific run; Overview and Performance
-remain historical aggregates within the selected filters.
+The header filters backend, target, individual run, time window, and live/simulated history. Use the **Compare**
+tab for paired completeness-checked baseline vs. candidate gating (always comparing over shared `QuestionId`s), and
+the **Runs** table to inspect per-run Wilson CIs, observed all-pass / `pass^k`, and sign-off status.
 
 ### Reading the metrics
 
@@ -179,21 +278,24 @@ rows defensively by `rowId` and natural composite keys so raw feeds never double
 ```
 overlay/src/App.tsx                  renders the scorecard (replaces the template's App.tsx)
 overlay/src/eval/
-  EvalApp.tsx                        shell: sign-in, filters, tabs
-  pages/                             Overview, Questions, Performance, Runs
+  EvalApp.tsx                        shell: sign-in, filters (Target/Run/Window/Data), tabs, Sync SQL & Run Eval
+  pages/                             Overview, Compare, Questions, Performance, Runs
   charts.tsx                         dependency-free SVG charts
-  metrics.ts, normalize.ts, format.ts  pure logic, statistical intervals, and formatting
-  dataSource.ts                      live (connector) and sample loading; the only file that queries data
+  metrics.ts, normalize.ts, format.ts  pure logic, statistical intervals, compareRuns, and v2 formatting
+  dataSource.ts                      live (connector) and sample loading; the only file that queries telemetry
+  baasClient.ts, baasBindings.ts     full-BaaS adapter (ReviewNote, delegated DAX, Functions) + offline simulation
   loadState.ts                       source-mode and latest-load guards
   rayfinClient.ts, useAuth.ts        Rayfin client and Fabric SSO
   generated/contract.ts              row types and field lists, generated from src/cfeval/schema.py
 overlay/public/sample-data/evals.json  simulated runs (python -m cfeval demo-data --app-json ...)
+baas/data/                           Rayfin @entity() ReviewNote.ts (bounded @text max lengths) and schema.ts
+baas/functions/                      Rayfin UserDataFunctions (triggerNotebookRun, getNotebookJobStatus, syncSqlEndpoint)
 connectors/evals/                    reference copy of the generated connector entities
-scripts/apply-overlay.mjs            installs the overlay into a Rayfin project
+scripts/apply-overlay.mjs            installs the overlay into a Rayfin project (--minimal default or --full-baas)
 scripts/generate-entities.mjs        writes connector entities from metadata.json
 scripts/dedupe-sample.mjs            five-table duplicate guard and sample cleaner (--check in CI)
-standalone/                          local preview with sample data
-standalone/tests/                    node:test suites for metrics, format, dedupe, and entity codegen
+standalone/                          local preview with sample data and full offline BaaS simulation
+standalone/tests/                    node:test suites for metrics, format, dedupe, entity codegen, and overlay/BaaS
 ```
 
 When the telemetry schema changes (for example upgrading from `v0.1` to `v0.2` `SchemaVersion = 2`):
@@ -227,6 +329,6 @@ live data without the OneLake delay.
 
 ## Known limitations
 
-The public overlay and standalone build do not guarantee preview tenant availability, hosted Fabric SSO, or live
-SQL analytics endpoint freshness. Validate those capabilities directly in your target Fabric workspace after
-publishing the app.
+The public overlay and standalone build do not guarantee tenant feature toggles, hosted Fabric SSO, workspace item
+permissions, or live SQL analytics endpoint freshness. Validate those capabilities directly in your target Fabric
+workspace after publishing the app.

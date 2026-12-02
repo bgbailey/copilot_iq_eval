@@ -9,6 +9,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **3-Stage Customer Maturity Notebooks ("Crawl → Walk → Run")**: Consolidated the notebook progression into four canonical notebooks reusing the same Contoso golden questions:
+  - `notebooks/00_offline_quickstart.ipynb` (zero-credential offline quickstart)
+  - `notebooks/01_stage1_basic_qa_automation.ipynb` (Stage 1 "Crawl": scheduled M365 Copilot Chat + Semantic Model Q&A table loop, deterministic grading, Lakehouse Delta output, Fabric Notebook Schedule + delegated Key Vault token caveats, zero Eventhouse/Foundry required)
+  - `notebooks/02_stage2_ai_readiness_tuning.ipynb` (Stage 2 "Walk": `untuned` vs `tuned` with `CustomInstructions`, `VerifiedAnswers`, author-defined `Topics`, decoy quarantine, `SemanticModelLogs` DAX proof, GA Fabric IQ MCP `X-Variants: Fabric.Routing.FabricIQ.V2` control arm, and completeness-checked `cfeval compare` & `cfeval gate`)
+  - `notebooks/03_stage3_continuous_eval_and_foundry.ipynb` (Stage 3 "Run": Eventhouse + OneLake shortcuts + `cfeval sync-sql` + Full-BaaS GA Fabric Apps scorecard + optional Foundry Judge & `samples/m365-copilot-eval/custom-evaluators/` drop-in)
+- **Full-BaaS GA Fabric Apps (`@microsoft/rayfin`) Scorecard capabilities**: Documented and integrated GA Fabric Apps (Nov 2026) features showcased by `app/`: read-only `fabric-sqlanalytics` connector, delegated `fabric-semanticmodel` (`executeQuery`, viewer SSO/RLS for live `referenceDax` verification), managed Data models (`@entity()` with bounded `@text({ max })` MSSQL fields + `@role` policies for `ReviewNote` sign-offs), server-side `UserDataFunctions` (`AudienceType.Fabric` / `ctx.Tokens.Fabric` for async `RunNotebook` submission and SQL endpoint `refreshMetadata`), `Compare` & Gate tab, OneLake `Storage`, Power BI Pro workspace support (with limits), and Fabric Data Agent connector.
+- **`@microsoft/m365-copilot-eval` (`1.19.0`) custom evaluator drop-in**: Documented v2 preview `ToolCallSelection` / `ToolCallExecution` interoperability and the `samples/m365-copilot-eval/custom-evaluators/` drop-in wrapper alongside Work IQ Chat REST (`workiq.svc.cloud.microsoft/rest/beta/conversations`, `WorkIQAgent.Ask`) and Microsoft Foundry Agents' `fabric_iq_preview` tool via OneLake endpoint discovery.
+- **Completeness-checked `compare_runs` & observed all-attempt pass rate**: Documented paired question coverage checks (`shared_question_ids`, `missing_in_candidate`, `missing_in_baseline`, `complete`, and paired-only pass-rate deltas) in `cfeval compare` / `cfeval gate` and explicitly distinguished empirical `observed_all_pass_rate` (`c == n`) from estimated `pass^k` (`(c / n)^k`).
 - **Lakehouse SQL analytics endpoint metadata sync (`cfeval sync-sql`)**: Added `FabricClient.refresh_sql_endpoint`,
   OneLake `_delta_log` commit polling (`onelake_delta_version` / `wait_for_onelake_delta`), `cfeval sync-sql`, and
   `--sync-sql` flags on `cfeval setup`, `cfeval publish`, `tools/setup_demo.py`, and `tools/rehearse_demo.py` so
@@ -20,6 +28,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **CLI ergonomic aliases**: Added `--env` / `--env-file` on the root CLI and operational tools, `--mock-profile` alias
   on `run`, `--golden` on `golden-refresh`, positional baseline/candidate arguments on `compare`, and `--baseline` /
   `--max-regressions` paired regression checks on `gate`.
+
+### Changed
+
+- **Platform Status Matrix (`Last verified: 2026-12-02`)**: Updated **Microsoft Fabric Apps & Rayfin (`@microsoft/rayfin`)** and **Fabric IQ MCP Server (`R5`)** from Preview to **GA** across `README.md`, `docs/reference/platform-status.md`, `docs/how-to/deploy-the-scorecard-app.md`, `docs/get-started/cost-and-limits.md`, and concept/how-to guides; added the 6-item Fabric IQ workload overview (including semantic model `Topics` alongside `CustomInstructions` and `VerifiedAnswers`) and updated `R15` PyPI dependency pins (`fabric-data-agent-sdk==0.1.36a0` / `azure-identity==1.17.1` vs `azure-ai-projects==2.11.0` / `azure-ai-evaluation==1.18.12`).
+- **Duplicate documentation consolidation**: Converted 10 legacy `v0.1` (`docs/ARCHITECTURE.md`, `DEMO.md`, `METRICS.md`, `SETUP.md`, `TROUBLESHOOTING.md`) and duplicate Diátaxis pages (`docs/concepts/architecture.md`, `metrics-and-statistics.md`, `docs/how-to/author-golden-sets.md`, `ci-regression-gates.md`, `troubleshooting.md`) into concise canonical redirect pages so bookmarks stay intact with zero conflicting duplicate prose.
 
 ### Fixed
 

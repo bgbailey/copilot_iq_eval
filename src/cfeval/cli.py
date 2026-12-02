@@ -165,6 +165,8 @@ def _instantiate_plugin_target(
     user: str,
     chat_client: Any = None,
     monitoring: Any = None,
+    agent_runner: Any = None,
+    tool_executor: Any = None,
 ) -> Any:
     from .targets import get_target
 
@@ -183,15 +185,48 @@ def _instantiate_plugin_target(
         )
 
     if clean in ("mcp-agent", "mcp-reference", "fabric-iq-mcp-reference"):
-        return get_target(
-            clean,
-            questions=questions,
-            mock=mock,
-            clock=clock,
-            test_user=user,
-            mcp_server_command=settings.mcp_server_command,
-            workspace_id=settings.semantic_model_workspace_id or "00000000-0000-0000-0000-000000000001",
+        import os
+
+        from .targets.mcp_reference import FABRIC_IQ_MCP_VARIANTS_V2
+
+        mcp_endpoint = str(
+            getattr(settings, "fabric_iq_mcp_endpoint", "")
+            or os.environ.get("CFEVAL_FABRIC_IQ_MCP_ENDPOINT")
+            or os.environ.get("FABRIC_IQ_MCP_ENDPOINT")
+            or ""
+        ).strip()
+        mcp_variants = (
+            str(
+                getattr(settings, "fabric_iq_mcp_variants", "")
+                or os.environ.get("CFEVAL_FABRIC_IQ_MCP_VARIANTS")
+                or os.environ.get("FABRIC_IQ_MCP_VARIANTS")
+                or ""
+            ).strip()
+            or FABRIC_IQ_MCP_VARIANTS_V2
         )
+        mcp_kwargs: dict[str, Any] = {
+            "questions": questions,
+            "mock": mock,
+            "clock": clock,
+            "test_user": user,
+            "mcp_server_command": settings.mcp_server_command,
+            "workspace_id": settings.semantic_model_workspace_id or "00000000-0000-0000-0000-000000000001",
+        }
+        if agent_runner is not None:
+            mcp_kwargs["agent_runner"] = agent_runner
+        if tool_executor is not None:
+            mcp_kwargs["tool_executor"] = tool_executor
+        if mcp_endpoint and not mock:
+            if agent_runner is None and tool_executor is None:
+                raise ValueError(
+                    "GA Fabric IQ MCP is a read-only tool server requiring an orchestrating agent "
+                    "(for example Copilot CLI + fabriciq skill -> --target transcript-import, or programmatic "
+                    "agent_runner/tool_executor)."
+                )
+            mcp_kwargs["mcp_endpoint"] = mcp_endpoint
+            mcp_kwargs["mcp_variants"] = mcp_variants
+            mcp_kwargs["token_provider"] = lambda: runtime.token_for("pbi", settings=settings)
+        return get_target(clean, **mcp_kwargs)
 
     if clean in ("fabric-data-agent", "data-agent"):
         return get_target(
@@ -1052,15 +1087,34 @@ def cmd_golden_lint(settings: Settings, args: argparse.Namespace) -> int:
     return 1 if invalid else 0
 
 
-def _load_latest_results_for_compare(folder: Path, backend: str) -> tuple[list[dict[str, Any]], int]:
+def _is_run_dir(folder: Path) -> bool:
+    return any(
+        (folder / name).exists()
+        for name in ("EvalRun.jsonl", "EvalQuestion.jsonl", "EvalResult.jsonl", "EvalAsk.jsonl")
+    )
+
+
+def _load_latest_results_for_compare(
+    folder: Path,
+    backend: str | None,
+    *,
+    strict_backend: bool = False,
+) -> tuple[list[dict[str, Any]], int]:
     sink = JsonlSink(folder)
     runs = sink.read("EvalRun")
-    k_val = int(runs[-1].get("K") or runs[-1].get("Repeats") or 1) if runs else 1
+    k_val = max(1, int(runs[-1].get("K") or runs[-1].get("Repeats") or 1)) if runs else 1
     all_rows = sink.read("EvalResult")
     if not all_rows:
-        raise SystemExit("No EvalResult rows found in %s." % folder)
-    matching = [r for r in all_rows if r.get("Backend") == backend]
-    chosen = matching if matching else all_rows
+        return [], k_val
+    backend_clean = str(backend or "").strip()
+    if backend_clean:
+        matching = [r for r in all_rows if str(r.get("Backend") or "").strip() == backend_clean]
+        if matching or strict_backend or any(str(r.get("Backend") or "").strip() for r in all_rows):
+            chosen = matching
+        else:
+            chosen = all_rows
+    else:
+        chosen = all_rows
     dedup: dict[tuple[str, str], dict[str, Any]] = {}
     for r in chosen:
         key = (str(r.get("AskId") or ""), str(r.get("Backend") or ""))
@@ -1068,6 +1122,18 @@ def _load_latest_results_for_compare(folder: Path, backend: str) -> tuple[list[d
         if prev is None or str(r.get("ScoredUtc") or "") >= str(prev.get("ScoredUtc") or ""):
             dedup[key] = r
     return list(dedup.values()), k_val
+
+
+def _load_expected_question_ids(*folders: Path) -> list[str] | None:
+    expected: set[str] = set()
+    for folder in folders:
+        if not folder.exists():
+            continue
+        for row in JsonlSink(folder).read("EvalQuestion"):
+            qid = str(row.get("QuestionId") or row.get("question_id") or row.get("id") or "").strip()
+            if qid:
+                expected.add(qid)
+    return sorted(expected) if expected else None
 
 
 def cmd_compare(settings: Settings, args: argparse.Namespace) -> int:
@@ -1079,30 +1145,73 @@ def cmd_compare(settings: Settings, args: argparse.Namespace) -> int:
         raise SystemExit("Pass baseline and candidate run directories (--baseline/--candidate or positional args).")
     base_dir = Path(base_raw)
     cand_dir = Path(cand_raw)
-    base_rows, base_k = _load_latest_results_for_compare(base_dir, args.backend)
-    cand_rows, cand_k = _load_latest_results_for_compare(cand_dir, args.backend)
-    cmp = compare_runs(base_rows, cand_rows, k=max(base_k, cand_k), alpha=args.alpha)
+    if not base_dir.exists():
+        raise SystemExit("Baseline run folder not found: %s" % base_dir)
+    if not cand_dir.exists():
+        raise SystemExit("Candidate run folder not found: %s" % cand_dir)
+    base_rows, base_k = _load_latest_results_for_compare(base_dir, args.backend, strict_backend=True)
+    cand_rows, cand_k = _load_latest_results_for_compare(cand_dir, args.backend, strict_backend=True)
+    if not base_rows:
+        raise SystemExit("No EvalResult rows found for backend %r in %s." % (args.backend, base_dir))
+    if not cand_rows:
+        raise SystemExit("No EvalResult rows found for backend %r in %s." % (args.backend, cand_dir))
+    expected_ids = _load_expected_question_ids(base_dir, cand_dir)
+    planned_attempts = max(base_k, cand_k)
+    cmp = compare_runs(
+        base_rows,
+        cand_rows,
+        k=planned_attempts,
+        alpha=args.alpha,
+        expected_question_ids=expected_ids,
+        expected_attempts=planned_attempts,
+    )
 
     b_lo, b_hi = cmp["baseline_wilson"]
     c_lo, c_hi = cmp["candidate_wilson"]
     regressions = list(cmp["regressions"])
     improvements = list(cmp["improvements"])
+    missing_cand = list(cmp["missing_in_candidate"])
+    missing_base = list(cmp["missing_in_baseline"])
+    incomplete_cand = list(cmp["incomplete_in_candidate"])
+    incomplete_base = list(cmp["incomplete_in_baseline"])
+    completeness_status = "complete" if cmp["complete"] else "incomplete"
 
     md_lines = [
         "# Evaluation Run Comparison",
         "",
         "| Metric | Baseline (`%s`) | Candidate (`%s`) | Delta |" % (base_dir.name, cand_dir.name),
         "|---|---:|---:|---:|",
-        "| Pass rate | %.1f%% | %.1f%% | %+.1f%% |"
-        % (100 * cmp["baseline_pass_rate"], 100 * cmp["candidate_pass_rate"], 100 * cmp["delta_pass_rate"]),
+        "| Pass rate (paired) | %.1f%% | %.1f%% | %+.1f%% |"
+        % (
+            100 * cmp["paired_baseline_pass_rate"],
+            100 * cmp["paired_candidate_pass_rate"],
+            100 * cmp["paired_delta_pass_rate"],
+        ),
+        "| Pass rate (overall) | %.1f%% | %.1f%% | — |"
+        % (100 * cmp["baseline_pass_rate"], 100 * cmp["candidate_pass_rate"]),
         "| 95%% Wilson CI | [%.1f%%, %.1f%%] | [%.1f%%, %.1f%%] | — |"
         % (100 * b_lo, 100 * b_hi, 100 * c_lo, 100 * c_hi),
-        "| Paired questions | %d | %d | — |" % (cmp["paired_questions"], cmp["paired_questions"]),
+        "| Paired questions | %d | %d | %s |" % (cmp["paired_questions"], cmp["paired_questions"], completeness_status),
         "| Regressions (b) | — | %d | %s |" % (cmp["b"], ", ".join(regressions) or "none"),
         "| Improvements (c) | — | %d | %s |" % (cmp["c"], ", ".join(improvements) or "none"),
         "| McNemar exact p-value | — | %.4f | %s |"
         % (cmp["mcnemar_p"], "significant" if cmp["significant"] else "not significant"),
     ]
+    if not cmp["complete"]:
+        md_lines.extend(
+            [
+                "",
+                "**Completeness:** incomplete",
+                "- Missing in candidate (%d): %s" % (len(missing_cand), ", ".join(missing_cand) or "none"),
+                "- Missing in baseline (%d): %s" % (len(missing_base), ", ".join(missing_base) or "none"),
+                "- Incomplete attempts in candidate (<%d) (%d): %s"
+                % (planned_attempts, len(incomplete_cand), ", ".join(incomplete_cand) or "none"),
+                "- Incomplete attempts in baseline (<%d) (%d): %s"
+                % (planned_attempts, len(incomplete_base), ", ".join(incomplete_base) or "none"),
+            ]
+        )
+    else:
+        md_lines.extend(["", "**Completeness:** complete"])
     md_text = "\n".join(md_lines) + "\n"
     print(md_text, end="")
 
@@ -1401,15 +1510,14 @@ def cmd_gate(settings: Settings, args: argparse.Namespace) -> int:
     from .stats import compare_runs, summarize_run_stats
 
     folder = Path(args.run_folder)
-    if not folder.exists():
+    if not folder.exists() or not folder.is_dir():
         print("ERR run folder not found: %s" % folder)
         return 4
-    sink = JsonlSink(folder)
-    all_rows = sink.read("EvalResult")
-    if not all_rows:
+    if not _is_run_dir(folder):
         print("ERR no EvalResult rows in %s" % folder)
         return 4
-    rows, k_val = _load_latest_results_for_compare(folder, args.backend)
+
+    rows, k_val = _load_latest_results_for_compare(folder, args.backend, strict_backend=True)
     stats = summarize_run_stats(rows, k=k_val)
     n_err = int(stats["error_count"])
     n_inc = int(stats["inconclusive_count"])
@@ -1419,14 +1527,77 @@ def cmd_gate(settings: Settings, args: argparse.Namespace) -> int:
     lo, hi = float(stats["wilson_low"]), float(stats["wilson_high"])
 
     regressions: list[str] = []
+    incomplete_reason = ""
+    if not rows:
+        incomplete_reason = "no EvalResult rows for backend %s" % args.backend
+
     baseline_raw = getattr(args, "baseline", None)
     max_reg = int(getattr(args, "max_regressions", 0) or 0)
     if baseline_raw:
-        base_rows, base_k = _load_latest_results_for_compare(Path(baseline_raw), args.backend)
-        cmp = compare_runs(base_rows, rows, k=max(base_k, k_val))
-        regressions = list(cmp["regressions"])
+        base_dir = Path(baseline_raw)
+        if not base_dir.exists() or not base_dir.is_dir():
+            print("ERR baseline run folder not found: %s" % base_dir)
+            return 4
+        if not _is_run_dir(base_dir):
+            print("ERR no EvalResult rows in baseline %s" % base_dir)
+            return 4
+        base_rows, base_k = _load_latest_results_for_compare(base_dir, args.backend, strict_backend=True)
+        if not base_rows:
+            base_msg = "no baseline EvalResult rows for backend %s" % args.backend
+            incomplete_reason = f"{incomplete_reason}; {base_msg}" if incomplete_reason else base_msg
+        elif rows:
+            expected_ids = _load_expected_question_ids(base_dir, folder)
+            planned_attempts = max(base_k, k_val)
+            cmp = compare_runs(
+                base_rows,
+                rows,
+                k=planned_attempts,
+                expected_question_ids=expected_ids,
+                expected_attempts=planned_attempts,
+            )
+            regressions = list(cmp["regressions"])
+            if not cmp["complete"]:
+                parts: list[str] = []
+                if cmp["missing_in_candidate"]:
+                    parts.append("missing in candidate (%s)" % ", ".join(cmp["missing_in_candidate"]))
+                if cmp["missing_in_baseline"]:
+                    parts.append("missing in baseline (%s)" % ", ".join(cmp["missing_in_baseline"]))
+                if cmp["incomplete_in_candidate"]:
+                    parts.append(
+                        "incomplete attempts in candidate <%d (%s)"
+                        % (planned_attempts, ", ".join(cmp["incomplete_in_candidate"]))
+                    )
+                if cmp["incomplete_in_baseline"]:
+                    parts.append(
+                        "incomplete attempts in baseline <%d (%s)"
+                        % (planned_attempts, ", ".join(cmp["incomplete_in_baseline"]))
+                    )
+                if not parts:
+                    parts.append("no shared questions")
+                incomplete_reason = "incomplete comparison: " + "; ".join(parts)
+    elif rows:
+        expected_ids = _load_expected_question_ids(folder)
+        self_cmp = compare_runs(
+            rows,
+            rows,
+            k=k_val,
+            expected_question_ids=expected_ids,
+            expected_attempts=k_val,
+        )
+        if not self_cmp["complete"]:
+            parts = []
+            if self_cmp["missing_in_candidate"]:
+                parts.append("missing in candidate (%s)" % ", ".join(self_cmp["missing_in_candidate"]))
+            if self_cmp["incomplete_in_candidate"]:
+                parts.append(
+                    "incomplete attempts in candidate <%d (%s)"
+                    % (k_val, ", ".join(self_cmp["incomplete_in_candidate"]))
+                )
+            if not parts:
+                parts.append("no scored questions")
+            incomplete_reason = "incomplete run: " + "; ".join(parts)
 
-    if n_err > 0 or (n_pass == 0 and n_inc == len(rows)):
+    if incomplete_reason or n_err > 0 or (n_pass == 0 and n_inc == len(rows)):
         exit_code = 3
         gate_verdict = "INCONCLUSIVE_OR_ERROR"
     elif n_crit > 0 or pass_rate < args.min_pass_rate or (baseline_raw and len(regressions) > max_reg):
@@ -1441,12 +1612,13 @@ def cmd_gate(settings: Settings, args: argparse.Namespace) -> int:
         if baseline_raw
         else ""
     )
+    reason_line = ("- **Reason**: %s\n" % incomplete_reason) if incomplete_reason else ""
     md = (
         "## Release Gate: `%s` (%s)\n\n"
         "- **Pass rate**: %.1f%% (min %.1f%%, 95%% Wilson CI [%.1f%%, %.1f%%])\n"
         "- **Critical failures**: %d\n"
         "- **Errors / Inconclusive**: %d / %d\n"
-        "%s"
+        "%s%s"
         % (
             folder.name,
             gate_verdict,
@@ -1458,6 +1630,7 @@ def cmd_gate(settings: Settings, args: argparse.Namespace) -> int:
             n_err,
             n_inc,
             reg_line,
+            reason_line,
         )
     )
     print(md, end="")
@@ -1481,10 +1654,16 @@ def cmd_gate(settings: Settings, args: argparse.Namespace) -> int:
                     '  <testcase classname="cfeval" name="%s"><failure message="%s">%s</failure></testcase>'
                     % (qid, _xml_escape(verdict), reasons)
                 )
+        if incomplete_reason:
+            failures_cnt += 1
+            cases_xml.append(
+                '  <testcase classname="cfeval" name="comparison-completeness">'
+                '<failure message="INCOMPLETE_COMPARISON">%s</failure></testcase>' % _xml_escape(incomplete_reason)
+            )
         xml_doc = (
             '<?xml version="1.0" encoding="utf-8"?>\n'
             '<testsuite name="cfeval-gate" tests="%d" failures="%d" errors="%d">\n%s\n</testsuite>\n'
-            % (len(rows), failures_cnt, n_err, "\n".join(cases_xml))
+            % (len(cases_xml), failures_cnt, n_err, "\n".join(cases_xml))
         )
         Path(args.junit).parent.mkdir(parents=True, exist_ok=True)
         Path(args.junit).write_text(xml_doc, encoding="utf-8")

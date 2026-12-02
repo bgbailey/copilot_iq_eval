@@ -8,3 +8,4 @@ export const decimal = decorator;
 export const date = decorator;
 export const boolean = decorator;
 export const uuid = decorator;
+export const set = decorator;

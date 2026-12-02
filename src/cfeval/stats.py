@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from typing import Any
 
 Z_95 = 1.959963984540054
@@ -162,6 +163,7 @@ def summarize_run_stats(rows: list[dict[str, Any]], k: int = 1) -> dict[str, Any
             "pass_rate": c / n if n > 0 else 0.0,
             "pass_at_k": pass_at_k(n, c, k),
             "pass_pow_k": pass_pow_k(n, c, k),
+            "observed_all_pass": bool(n > 0 and c == n),
             "inconclusive_count": inc,
             "error_count": err,
             "consistent": consistent,
@@ -184,6 +186,11 @@ def summarize_run_stats(rows: list[dict[str, Any]], k: int = 1) -> dict[str, Any
 
     mean_pass_at_k = (sum(q["pass_at_k"] for q in questions) / question_count) if question_count > 0 else 0.0
     mean_pass_pow_k = (sum(q["pass_pow_k"] for q in questions) / question_count) if question_count > 0 else 0.0
+    observed_all_pass_rate = (
+        sum(1 for q in questions if int(q["n"]) > 0 and int(q["c"]) == int(q["n"])) / question_count
+        if question_count > 0
+        else 0.0
+    )
     consistency_rate = sum(1 for q in questions if q["consistent"]) / question_count if question_count > 0 else 1.0
 
     cat_rows: dict[str, list[dict[str, Any]]] = {}
@@ -209,6 +216,11 @@ def summarize_run_stats(rows: list[dict[str, Any]], k: int = 1) -> dict[str, Any
             "wilson_high": cw_high,
             "mean_pass_at_k": (sum(q["pass_at_k"] for q in cat_qs) / len(cat_qs)) if cat_qs else 0.0,
             "mean_pass_pow_k": (sum(q["pass_pow_k"] for q in cat_qs) / len(cat_qs)) if cat_qs else 0.0,
+            "observed_all_pass_rate": (
+                sum(1 for q in cat_qs if int(q["n"]) > 0 and int(q["c"]) == int(q["n"])) / len(cat_qs)
+                if cat_qs
+                else 0.0
+            ),
             "inconclusive_rate": c_inc / c_total if c_total > 0 else 0.0,
             "error_count": c_err,
         }
@@ -225,6 +237,7 @@ def summarize_run_stats(rows: list[dict[str, Any]], k: int = 1) -> dict[str, Any
         "wilson_high": w_high,
         "mean_pass_at_k": mean_pass_at_k,
         "mean_pass_pow_k": mean_pass_pow_k,
+        "observed_all_pass_rate": observed_all_pass_rate,
         "inconclusive_count": inconclusive_count,
         "inconclusive_rate": (inconclusive_count / total_asks) if total_asks > 0 else 0.0,
         "error_count": error_count,
@@ -236,6 +249,22 @@ def summarize_run_stats(rows: list[dict[str, Any]], k: int = 1) -> dict[str, Any
         "questions": questions,
         "per_question": per_question,
     }
+
+
+def _distinct_attempt_count(q_rows: list[dict[str, Any]]) -> int:
+    if not q_rows:
+        return 0
+    present: list[str] = []
+    for row in q_rows:
+        raw = row.get("Attempt") if "Attempt" in row else row.get("attempt")
+        if raw is not None and not isinstance(raw, bool) and str(raw).strip():
+            present.append(str(raw).strip())
+    if not present:
+        return len(q_rows)
+    distinct = set(present)
+    if len(distinct) == 1:
+        return len(q_rows)
+    return len(distinct)
 
 
 def _question_passed(q_stat: dict[str, Any], k: int) -> bool:
@@ -254,14 +283,53 @@ def compare_runs(
     *,
     k: int = 1,
     alpha: float = 0.05,
+    expected_question_ids: Sequence[str] | None = None,
+    expected_attempts: int | None = None,
 ) -> dict[str, Any]:
     """Compare baseline and candidate runs on matched QuestionIds using exact McNemar test."""
+    if expected_attempts is not None and isinstance(expected_attempts, bool):
+        raise ValueError("expected_attempts must be an integer, not a boolean")
+    planned_attempts = max(1, int(expected_attempts if expected_attempts is not None else k))
+
     base_stats = summarize_run_stats(baseline_rows, k=k)
     cand_stats = summarize_run_stats(candidate_rows, k=k)
-    base_q = base_stats["per_question"]
-    cand_q = cand_stats["per_question"]
+    base_q: dict[str, dict[str, Any]] = base_stats["per_question"]
+    cand_q: dict[str, dict[str, Any]] = cand_stats["per_question"]
 
-    paired_ids = [qid for qid in base_q if qid in cand_q]
+    base_grouped: dict[str, list[dict[str, Any]]] = {}
+    for idx, row in enumerate(baseline_rows):
+        base_grouped.setdefault(_row_qid(row, idx), []).append(row)
+    cand_grouped: dict[str, list[dict[str, Any]]] = {}
+    for idx, row in enumerate(candidate_rows):
+        cand_grouped.setdefault(_row_qid(row, idx), []).append(row)
+
+    baseline_question_ids = sorted(base_q.keys())
+    candidate_question_ids = sorted(cand_q.keys())
+    baseline_set = set(baseline_question_ids)
+    candidate_set = set(candidate_question_ids)
+    shared_question_ids = sorted(baseline_set & candidate_set)
+
+    if expected_question_ids is not None:
+        expected_set = {str(qid).strip() for qid in expected_question_ids if str(qid).strip()}
+    else:
+        expected_set = baseline_set | candidate_set
+
+    missing_in_candidate = sorted((expected_set | baseline_set) - candidate_set)
+    missing_in_baseline = sorted((expected_set | candidate_set) - baseline_set)
+    incomplete_in_candidate = [
+        qid for qid in shared_question_ids if _distinct_attempt_count(cand_grouped.get(qid, [])) < planned_attempts
+    ]
+    incomplete_in_baseline = [
+        qid for qid in shared_question_ids if _distinct_attempt_count(base_grouped.get(qid, [])) < planned_attempts
+    ]
+    complete = (
+        bool(shared_question_ids)
+        and not missing_in_candidate
+        and not missing_in_baseline
+        and not incomplete_in_candidate
+        and not incomplete_in_baseline
+    )
+
     both_passed = 0
     b = 0  # baseline passed, candidate failed (regression)
     c = 0  # baseline failed, candidate passed (improvement)
@@ -270,7 +338,7 @@ def compare_runs(
     improvements: list[str] = []
     per_question_deltas: list[dict[str, Any]] = []
 
-    for qid in paired_ids:
+    for qid in shared_question_ids:
         bq = base_q[qid]
         cq = cand_q[qid]
         b_ok = _question_passed(bq, k)
@@ -301,11 +369,44 @@ def compare_runs(
             }
         )
 
+    paired_base_asks = sum(int(base_q[qid]["n"]) for qid in shared_question_ids)
+    paired_base_pass = sum(int(base_q[qid]["c"]) for qid in shared_question_ids)
+    paired_cand_asks = sum(int(cand_q[qid]["n"]) for qid in shared_question_ids)
+    paired_cand_pass = sum(int(cand_q[qid]["c"]) for qid in shared_question_ids)
+    paired_baseline_pass_rate = (paired_base_pass / paired_base_asks) if paired_base_asks > 0 else 0.0
+    paired_candidate_pass_rate = (paired_cand_pass / paired_cand_asks) if paired_cand_asks > 0 else 0.0
+    paired_delta_pass_rate = paired_candidate_pass_rate - paired_baseline_pass_rate
+
+    paired_count = len(shared_question_ids)
+    paired_question_baseline_pass_rate = ((both_passed + b) / paired_count) if paired_count > 0 else 0.0
+    paired_question_candidate_pass_rate = ((both_passed + c) / paired_count) if paired_count > 0 else 0.0
+
+    if shared_question_ids:
+        paired_base_pow_k = sum(float(base_q[qid]["pass_pow_k"]) for qid in shared_question_ids) / len(
+            shared_question_ids
+        )
+        paired_cand_pow_k = sum(float(cand_q[qid]["pass_pow_k"]) for qid in shared_question_ids) / len(
+            shared_question_ids
+        )
+        paired_delta_pass_pow_k = paired_cand_pow_k - paired_base_pow_k
+    else:
+        paired_delta_pass_pow_k = 0.0
+
     p_val = mcnemar_exact_p(b, c)
     return {
         "k": k,
-        "paired_count": len(paired_ids),
-        "paired_questions": len(paired_ids),
+        "planned_attempts": planned_attempts,
+        "paired_count": paired_count,
+        "paired_questions": paired_count,
+        "baseline_question_ids": baseline_question_ids,
+        "candidate_question_ids": candidate_question_ids,
+        "shared_question_ids": shared_question_ids,
+        "expected_question_ids": sorted(expected_set),
+        "missing_in_candidate": missing_in_candidate,
+        "missing_in_baseline": missing_in_baseline,
+        "incomplete_in_candidate": incomplete_in_candidate,
+        "incomplete_in_baseline": incomplete_in_baseline,
+        "complete": complete,
         "both_passed": both_passed,
         "b": b,
         "c": c,
@@ -313,8 +414,13 @@ def compare_runs(
         "mcnemar_p": p_val,
         "alpha": alpha,
         "significant": p_val < alpha,
-        "delta_pass_rate": cand_stats["pass_rate"] - base_stats["pass_rate"],
-        "delta_pass_pow_k": cand_stats["mean_pass_pow_k"] - base_stats["mean_pass_pow_k"],
+        "paired_baseline_pass_rate": paired_baseline_pass_rate,
+        "paired_candidate_pass_rate": paired_candidate_pass_rate,
+        "paired_delta_pass_rate": paired_delta_pass_rate,
+        "paired_question_baseline_pass_rate": paired_question_baseline_pass_rate,
+        "paired_question_candidate_pass_rate": paired_question_candidate_pass_rate,
+        "delta_pass_rate": paired_delta_pass_rate,
+        "delta_pass_pow_k": paired_delta_pass_pow_k,
         "baseline_pass_rate": base_stats["pass_rate"],
         "candidate_pass_rate": cand_stats["pass_rate"],
         "baseline_wilson": (base_stats["wilson_low"], base_stats["wilson_high"]),
