@@ -221,7 +221,9 @@ def test_multi_persona_simulation_and_idempotent_rowid_stability(tmp_path: Path)
     override_outcome = override_harness.run()
     override_asks = JsonlSink(override_outcome.folder).read("EvalAsk")
     assert all(a["Persona"] == "regional_emea" for a in override_asks)
-    assert "regional_emea" in getattr(override_harness.target, "last_prompt", "")
+    # Persona is carried in metadata/identity, NEVER injected into outbound prompt text
+    assert getattr(override_harness.target, "last_prompt", "") == persona_questions[1].question
+    assert "regional_emea" not in getattr(override_harness.target, "last_prompt", "")
 
     # 3) Idempotent re-reading, RowId stability across repeated writes, and rescore query deduplication
     loaded_q, loaded_asks = load_run(outcome.folder)
@@ -572,27 +574,51 @@ def test_v2_cli_subcommands_and_m365_eval_interop(tmp_path: Path, monkeypatch: p
         == 0
     )
     exported_payload = json.loads(m365_cases_json.read_text(encoding="utf-8"))
-    assert exported_payload["schemaVersion"] == "2.0"
+    assert exported_payload["schemaVersion"] == "1.11.0"
+    assert exported_payload["default_evaluators"] == {"Citations": {}}
     assert len(exported_payload["items"]) == 8
+    for tc in exported_payload["items"]:
+        assert "cfeval_deterministic" in tc["evaluators"]
+        assert isinstance(tc.get("tags"), list) and any(t.startswith("qid:") for t in tc["tags"])
+        assert "com.cfeval" in tc["extensions"]
+        assert set(tc.keys()).isdisjoint({"id", "metadata", "testId", "category"})
 
     # Turn exported test cases into synthetic saved M365 eval results and score offline
     saved_m365 = tmp_path / "m365_results.json"
+    saved_items = []
+    for tc in exported_payload["items"]:
+        det_opts = tc["evaluators"]["cfeval_deterministic"]["options"]
+        exp_art = det_opts.get("expected_artifact", "")
+        art_label = exp_art or "Report"
+        saved_items.append(
+            {
+                "prompt": tc["prompt"],
+                "expected_response": tc.get("expected_response", ""),
+                "response": f"According to {art_label}, the value is {tc.get('expected_response', '')}.",
+                "status": "completed",
+                "tags": tc["tags"],
+                "extensions": tc["extensions"],
+                "scores": {
+                    "Citations": {
+                        "score": 1.0,
+                        "result": "pass",
+                        "citations": (
+                            [{"title": exp_art, "url": "https://app.powerbi.com/groups/ws/reports/r1"}]
+                            if exp_art
+                            else []
+                        ),
+                    },
+                    "cfeval_deterministic": {"score": 1.0, "result": "pass", "reason": "ok"},
+                },
+                "diagnostics": {"latencyMs": 420.0},
+            }
+        )
     saved_m365.write_text(
         json.dumps(
             {
-                "results": [
-                    {
-                        "id": tc["id"],
-                        "prompt": tc["prompt"],
-                        "response": (
-                            f"According to {tc['metadata']['expected_artifact']}, "
-                            f"the value is {tc['expected_response']}."
-                        ),
-                        "citations": [tc["metadata"]["expected_artifact"]],
-                        "latencyMs": 420.0,
-                    }
-                    for tc in exported_payload["items"]
-                ]
+                "schemaVersion": "1.11.0",
+                "metadata": {"evaluatedAt": "2026-11-01T12:00:00Z", "agentId": "T_contoso-smoke.declarativeAgent"},
+                "items": saved_items,
             }
         ),
         encoding="utf-8",
@@ -614,6 +640,8 @@ def test_v2_cli_subcommands_and_m365_eval_interop(tmp_path: Path, monkeypatch: p
         )
         == 0
     )
+    imported_results = JsonlSink(out_dir / "m365-import-run").read("EvalResult")
+    assert len(imported_results) == 8
 
     # 3) Run baseline vs tuned, check gate exit codes (2 vs 0) + JUnit/MD + positional report
     assert main([*base_argv, "run", "--mock", "--profile", "baseline", "--run-id", "gate-base"]) == 0

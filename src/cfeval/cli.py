@@ -151,6 +151,17 @@ def _monitoring(settings: Settings, questions: Sequence[GoldenQuestion], log: Ca
     return monitoring, watermark
 
 
+def _resolve_personas_config(personas_config: str | Path | None, settings: Settings) -> Path | None:
+    if personas_config is not None and str(personas_config).strip():
+        return _resolve_local_path(personas_config)
+    configured = str(getattr(settings, "personas_config", "") or "").strip()
+    if configured:
+        cand = _resolve_local_path(configured)
+        if cand.is_file():
+            return cand
+    return None
+
+
 def _instantiate_plugin_target(
     target_name: str,
     *,
@@ -167,11 +178,52 @@ def _instantiate_plugin_target(
     monitoring: Any = None,
     agent_runner: Any = None,
     tool_executor: Any = None,
+    one_prompt_per_call: bool = False,
+    evals_driver: str = "",
+    judge_backend: str = "",
+    personas_config: str | Path | None = None,
+    all_questions: Sequence[GoldenQuestion] | None = None,
 ) -> Any:
     from .targets import get_target
 
     clean = target_name.strip()
     tx_path = str(transcript_path or getattr(settings, "transcript_path", "") or "").strip()
+    resolved_personas_cfg = _resolve_personas_config(personas_config, settings)
+
+    if clean in ("m365-agent", "wiqd-agent", "work-iq-agent", "evaluations-cli"):
+        return get_target(
+            clean,
+            agent_id=settings.m365_agent_id,
+            tenant_id=settings.tenant_id,
+            driver=evals_driver or settings.evals_cli_driver or "auto",
+            cli_version=settings.evals_cli_version or "1.19.0",
+            judge_backend=judge_backend or settings.evals_judge_backend or "auto",
+            personas_config=resolved_personas_cfg,
+            one_prompt_per_call=one_prompt_per_call,
+            mock=mock,
+            profile=profile,
+            seed=seed,
+            questions=questions,
+            clock=clock,
+            settings=settings,
+            monitoring=monitoring,
+            test_user=user,
+        )
+
+    if clean in ("m365-eval-import", "m365-copilot-eval-import"):
+        if not tx_path:
+            raise SystemExit("Target 'm365-eval-import' requires --from-m365-copilot-eval <path>.")
+        return get_target(
+            clean,
+            results_path=_resolve_local_path(tx_path),
+            questions=questions,
+            all_questions=all_questions if all_questions is not None else questions,
+            persona=persona,
+            personas_config=resolved_personas_cfg,
+            clock=clock,
+            test_user=user,
+            monitoring=monitoring,
+        )
 
     if clean in ("transcript-import", "import"):
         if not tx_path:
@@ -311,6 +363,11 @@ def build_harness(
     max_wall_seconds: float | None = None,
     resume: bool = False,
     expand_paraphrases: bool = False,
+    one_prompt_per_call: bool = False,
+    evals_driver: str = "",
+    judge_backend: str = "",
+    personas_config: str | Path | None = None,
+    all_questions: Sequence[GoldenQuestion] | None = None,
 ) -> EvalHarness:
     """Wire up an evaluation harness from settings. mock=True uses the simulated tenant (no network)."""
     backends = OPTIONS[option]
@@ -361,7 +418,13 @@ def build_harness(
     )
 
     if eff_target != "copilot-chat":
-        use_sim = mock or eff_target in ("transcript-import", "import")
+        is_m365_agent = eff_target in ("m365-agent", "wiqd-agent", "work-iq-agent", "evaluations-cli")
+        is_m365_import = eff_target in ("m365-eval-import", "m365-copilot-eval-import")
+        use_sim = (
+            mock
+            or eff_target in ("transcript-import", "import")
+            or (is_m365_import and not (trace and settings.trace_enabled))
+        )
         clock: Any = SimClock(start or utc_now()) if use_sim else SystemClock()
         user = settings.test_user_upn or DEMO_USER
         plugin_target = _instantiate_plugin_target(
@@ -375,7 +438,14 @@ def build_harness(
             seed=seed,
             persona=eff_persona,
             user=user,
+            one_prompt_per_call=one_prompt_per_call,
+            evals_driver=evals_driver,
+            judge_backend=judge_backend,
+            personas_config=personas_config,
+            all_questions=all_questions if all_questions is not None else loaded_questions,
         )
+        if repeats is None and hasattr(plugin_target, "detected_repeats"):
+            common["repeats"] = max(1, int(plugin_target.detected_repeats()))
         canonical_name = str(getattr(plugin_target, "name", eff_target) or eff_target)
         supports_trace = bool(getattr(plugin_target, "supports_engine_trace", False))
         plugin_mon = (
@@ -383,6 +453,12 @@ def build_harness(
             if (trace and (supports_trace or eff_gate_profile == "with_engine_evidence"))
             else None
         )
+        plugin_wm = None
+        if not mock and (is_m365_agent or is_m365_import) and trace and settings.trace_enabled and plugin_mon is None:
+            plugin_mon, live_wm = _monitoring(settings, loaded_questions, log)
+            plugin_wm = live_wm if is_m365_agent else None
+        elif not mock and is_m365_agent and trace and not settings.trace_enabled:
+            log("DAX capture is off: set MONITORING_QUERY_URI and MONITORING_DATABASE to capture Fabric IQ's DAX.")
         if mock:
             from .mock import LocalFoundryEmulator, MockJudge
 
@@ -441,7 +517,7 @@ def build_harness(
             local_backend=LocalBackend(judge=live_judge, gate_on_judge=settings.judge_gates_verdict),
             foundry_runner=live_foundry,
             monitoring=plugin_mon,
-            watermark=None,
+            watermark=plugin_wm,
             extra_sinks=_eventhouse_sinks(settings, publish),
             test_user=user,
             trace_user=settings.effective_trace_user or user,
@@ -681,6 +757,11 @@ def cmd_doctor(settings: Settings, args: argparse.Namespace) -> int:
             "Copilot Chat sign-in (TENANT_ID, CLIENT_ID, TEST_USER_UPN)",
             settings.tenant_id and settings.client_id and settings.test_user_upn,
         ),
+        ("M365 declarative agent (CFEVAL_M365_AGENT_ID)", bool(settings.m365_agent_id)),
+        (
+            "Evaluations CLI driver (CFEVAL_EVALS_CLI_DRIVER=%s)" % (settings.evals_cli_driver or "auto"),
+            (settings.evals_cli_driver or "auto").strip().lower() in ("auto", "wiqd", "runevals"),
+        ),
         ("Telemetry Eventhouse (EVENTHOUSE_QUERY_URI, EVENTHOUSE_DATABASE)", settings.telemetry_enabled),
         ("DAX capture (MONITORING_QUERY_URI, MONITORING_DATABASE)", settings.trace_enabled),
         ("DAX watermark / golden refresh (SEMANTIC_MODEL_WORKSPACE_ID)", settings.semantic_model_workspace_id),
@@ -689,6 +770,27 @@ def cmd_doctor(settings: Settings, args: argparse.Namespace) -> int:
     ]
     for label, ok in checks:
         print("  %s%s" % (mark(ok), label))
+
+    from .targets.m365_agent import check_evals_toolchain
+
+    tc = check_evals_toolchain()
+    if tc["node_path"]:
+        if tc["node_ok_wiqd"]:
+            node_note = ">=24.15.0 (ok for wiqd & runevals)"
+        elif tc["node_ok_runevals"]:
+            node_note = ">=24.12.0 (ok for runevals; >=24.15.0 needed for wiqd)"
+        else:
+            node_note = "requires >=24.12.0 for runevals, >=24.15.0 for wiqd"
+        print("  %sNode.js %s (%s)" % (mark(tc["node_ok_runevals"]), tc["node_version"] or "unknown", node_note))
+    else:
+        print("  -- Node.js not found on PATH (>=24.12.0 for runevals, >=24.15.0 for wiqd)")
+    if tc["wiqd_available"]:
+        print("  ok Work IQ Dev Tools (wiqd %s)" % (tc["wiqd_version"] or "installed"))
+    else:
+        print(
+            "  -- Work IQ Dev Tools (wiqd not found on PATH; fallback: npx @microsoft/m365-copilot-eval@%s)"
+            % (settings.evals_cli_version or "1.19.0")
+        )
     try:
         path = resolve_golden_path(settings.golden_set, log=lambda *_: None)
         questions = load_golden(path)
@@ -853,11 +955,13 @@ def cmd_setup_eventhouse(settings: Settings, args: argparse.Namespace) -> int:
 def cmd_run(settings: Settings, args: argparse.Namespace) -> int:
     eff_golden = args.golden or settings.golden_set
     questions: list[GoldenQuestion] | None = None
+    all_golden_questions: list[GoldenQuestion] | None = None
     if args.questions:
         wanted = [q.strip() for q in args.questions.split(",") if q.strip()]
         g_local = _resolve_local_path(eff_golden)
         g_path = g_local if g_local.exists() else resolve_golden_path(eff_golden)
         everything = load_golden(g_path, expand_paraphrases=bool(args.expand_paraphrases))
+        all_golden_questions = list(everything)
         questions = [q for q in everything if q.id in wanted]
         unknown = sorted(set(wanted) - {q.id for q in questions})
         if unknown:
@@ -866,7 +970,34 @@ def cmd_run(settings: Settings, args: argparse.Namespace) -> int:
     shard = _parse_shard(args.shard)
     gates_override = [g.strip() for g in (args.gates or "").split(",") if g.strip()]
     m365_src = getattr(args, "from_m365_copilot_eval", None)
-    eff_target = (args.target or "") or ("import" if m365_src else "")
+    raw_target = (args.target or "").strip()
+    if m365_src:
+        if raw_target and raw_target not in (
+            "import",
+            "transcript-import",
+            "m365-eval-import",
+            "m365-copilot-eval-import",
+        ):
+            raise SystemExit(
+                "--from-m365-copilot-eval cannot be combined with a live execution target like %r." % args.target
+            )
+        eff_target = "m365-eval-import"
+    elif raw_target:
+        eff_target = raw_target
+    elif args.transcript:
+        eff_target = "transcript-import"
+    elif settings.extra.get("target_explicit"):
+        eff_target = settings.target
+    elif not args.mock and settings.m365_agent_id:
+        eff_target = "m365-agent"
+    elif args.mock:
+        eff_target = "copilot-chat"
+    else:
+        print(
+            "Note: defaulting to 'copilot-chat' (Copilot Chat baseline; does not reach declarative agents). "
+            "Pass --target m365-agent and set CFEVAL_M365_AGENT_ID to evaluate a deployed agent."
+        )
+        eff_target = "copilot-chat"
     eff_transcript = m365_src or args.transcript
 
     harness = build_harness(
@@ -895,6 +1026,11 @@ def cmd_run(settings: Settings, args: argparse.Namespace) -> int:
         max_wall_seconds=args.max_wall_seconds,
         resume=bool(args.resume),
         expand_paraphrases=bool(args.expand_paraphrases) if questions is None else False,
+        one_prompt_per_call=bool(getattr(args, "one_prompt_per_call", False)),
+        evals_driver=getattr(args, "evals_driver", None) or "",
+        judge_backend=getattr(args, "judge_backend", None) or "",
+        personas_config=getattr(args, "personas_config", None),
+        all_questions=all_golden_questions,
     )
     outcome = harness.run()
     print(outcome.summary_text())
@@ -1008,11 +1144,81 @@ def cmd_golden_refresh(settings: Settings, args: argparse.Namespace) -> int:
     g_local = _resolve_local_path(golden_raw)
     path = g_local if g_local.exists() else resolve_golden_path(golden_raw)
     questions = load_golden(path)
-    report = refresh_expected_values(questions, PowerBiClient(settings=settings), settings.semantic_model_workspace_id)
+
+    if getattr(args, "by_persona", False):
+        from .auth import (
+            POWERBI_DATASET_SCOPES,
+            DelegatedAuth,
+            FileCacheStore,
+            cache_store_from_settings,
+            verify_token_claims,
+        )
+        from .personas import load_personas, normalize_persona_name, resolve_persona_upn
+
+        if not (settings.tenant_id and settings.client_id):
+            raise SystemExit("Set TENANT_ID and CLIENT_ID before running golden-refresh --by-persona.")
+        personas_cfg = _resolve_personas_config(getattr(args, "personas_config", None), settings)
+        personas_map = load_personas(personas_cfg)
+        distinct_personas = list(
+            dict.fromkeys(normalize_persona_name(q.persona) for q in questions if normalize_persona_name(q.persona))
+        )
+        clients_by_persona: dict[str, PowerBiClient] = {}
+        persona_upns: dict[str, str] = {}
+        workspace_roles: dict[str, str] = {}
+
+        for p_name in distinct_personas:
+            spec = personas_map.get(p_name)
+            if spec is None:
+                raise SystemExit("Persona %r is not defined in personas config." % p_name)
+            try:
+                upn = resolve_persona_upn(spec, allow_synthetic_default=False)
+            except ValueError as exc:
+                raise SystemExit(str(exc)) from exc
+            store = FileCacheStore(spec.token_cache) if spec.token_cache else cache_store_from_settings(settings)
+            auth = DelegatedAuth(settings.tenant_id, settings.client_id, store, expected_upn=upn)
+            tok = auth.token(scopes=POWERBI_DATASET_SCOPES, interactive=False)
+            ver = verify_token_claims(
+                tok,
+                expected_tid=settings.tenant_id,
+                expected_upn=upn,
+                allow_app_only=False,
+            )
+            if not ver["ok"]:
+                raise SystemExit(
+                    "Token claim verification failed for persona %r (%s): %s" % (p_name, upn, "; ".join(ver["issues"]))
+                )
+
+            def _make_tok_provider(bound_auth: Any = auth) -> Callable[[], str]:
+                return lambda: str(bound_auth.token(scopes=POWERBI_DATASET_SCOPES, interactive=False))
+
+            p_client = PowerBiClient(token_provider=_make_tok_provider(), settings=settings)
+            role = p_client.workspace_role_for_user(settings.semantic_model_workspace_id, upn)
+            if role:
+                workspace_roles[p_name] = role
+                workspace_roles[upn] = role
+            clients_by_persona[p_name] = p_client
+            persona_upns[p_name] = upn
+
+        has_unscoped = any(not normalize_persona_name(q.persona) for q in questions)
+        default_client = PowerBiClient(settings=settings) if has_unscoped else None
+        report = refresh_expected_values(
+            questions,
+            default_client,
+            settings.semantic_model_workspace_id,
+            clients_by_persona=clients_by_persona,
+            persona_upns=persona_upns,
+            workspace_roles=workspace_roles,
+        )
+    else:
+        report = refresh_expected_values(
+            questions, PowerBiClient(settings=settings), settings.semantic_model_workspace_id
+        )
+
     for r in report:
+        p_label = f" [{r['Persona']}]" if r.get("Persona") else ""
         print(
-            "%-5s %-9s %-22s %s -> %s %s"
-            % (r["QuestionId"], r["Status"], r["Model"][:22], r["Old"], r["New"], r["Detail"])
+            "%-5s %-9s %-22s %s -> %s %s%s"
+            % (r["QuestionId"], r["Status"], r["Model"][:22], r["Old"], r["New"], r["Detail"], p_label)
         )
     if args.write:
         write_golden(questions, path)
@@ -1308,7 +1514,19 @@ def cmd_export(settings: Settings, args: argparse.Namespace) -> int:
             golden_src = resolve_golden_path(args.golden or settings.golden_set)
         from .interop import export_m365_copilot_eval
 
-        written = export_m365_copilot_eval(golden_src, out_path)
+        written_m365 = export_m365_copilot_eval(
+            golden_src,
+            out_path,
+            persona=getattr(args, "persona", None),
+            split_personas=bool(getattr(args, "split_personas", False)),
+            personas_config=_resolve_personas_config(getattr(args, "personas_config", None), settings),
+            evaluator_dir=getattr(args, "evaluator_dir", None),
+        )
+        if isinstance(written_m365, list):
+            print("Exported %s (%d files): %s" % (fmt, len(written_m365), ", ".join(str(p) for p in written_m365)))
+        else:
+            print("Exported %s to %s" % (fmt, written_m365))
+        return 0
     else:
         raise SystemExit("Unsupported export format: %s" % fmt)
     print("Exported %s to %s" % (fmt, written))
@@ -1499,7 +1717,16 @@ def cmd_golden(settings: Settings, args: argparse.Namespace) -> int:
         print("Scaffolded %d starter cases to %s" % (len(cases), dst_p))
         return 0
     if action == "export":
-        exp_ns = argparse.Namespace(format=args.format, run_dir=None, golden=args.golden, out=args.out)
+        exp_ns = argparse.Namespace(
+            format=args.format,
+            run_dir=None,
+            golden=args.golden,
+            out=args.out,
+            persona=getattr(args, "persona", None),
+            split_personas=bool(getattr(args, "split_personas", False)),
+            evaluator_dir=getattr(args, "evaluator_dir", None),
+            personas_config=getattr(args, "personas_config", None),
+        )
         return cmd_export(settings, exp_ns)
     raise SystemExit("Unknown golden action: %s" % action)
 
@@ -1683,10 +1910,83 @@ def cmd_plan(settings: Settings, args: argparse.Namespace) -> int:
     g_path = g_local if g_local.exists() else resolve_golden_path(golden_raw, log=lambda *_: None)
     all_q = load_golden(g_path)
     shard_idx, shard_total = _parse_shard(args.shard)
-    selected = [q for idx, q in enumerate(all_q) if idx % shard_total == shard_idx]
     repeats = args.repeats or settings.repeats
+
+    raw_target = (args.target or "").strip()
+    if raw_target:
+        target = raw_target
+    elif settings.extra.get("target_explicit"):
+        target = settings.target
+    elif settings.m365_agent_id:
+        target = "m365-agent"
+    else:
+        target = settings.target or "copilot-chat"
+
+    canonical_target = {
+        "wiqd-agent": "m365-agent",
+        "work-iq-agent": "m365-agent",
+        "evaluations-cli": "m365-agent",
+    }.get(target, target)
+
+    if canonical_target == "m365-agent":
+        from .personas import load_personas
+        from .targets.m365_agent import plan_m365_agent_batches, resolve_evals_driver
+
+        personas_cfg = _resolve_personas_config(getattr(args, "personas_config", None), settings)
+        try:
+            personas_map = load_personas(personas_cfg)
+        except FileNotFoundError:
+            personas_map = {}
+
+        batches = plan_m365_agent_batches(
+            all_q,
+            repeats=repeats,
+            persona=getattr(args, "persona", "") or "",
+            personas_map=personas_map,
+            shard=(shard_idx, shard_total),
+        )
+        by_persona: dict[str, list[Any]] = {}
+        for b in batches:
+            by_persona.setdefault(b.persona, []).append(b)
+
+        try:
+            driver_label = resolve_evals_driver(settings.evals_cli_driver or "auto")
+        except RuntimeError:
+            driver_label = settings.evals_cli_driver or "auto"
+
+        trace_on = not args.no_trace
+        policy = load_gate_policy(
+            args.gate_profile or settings.gate_profile or "auto",
+            trace_enabled=trace_on,
+            surface="m365-agent-eval",
+            judge_gates_verdict=settings.judge_gates_verdict,
+        )
+        checks = list(policy.get("gates") or policy.get("checks") or [])
+        total_prompts = sum(len(b.questions) for b in batches)
+        total_cases = sum(len({q.id for b in p_bs for q in b.questions}) for p_bs in by_persona.values())
+        access_levels = len(by_persona)
+        print("Execution plan (%s):" % g_path.name)
+        print(
+            "  target=m365-agent  driver=%s  access_levels=%d  cases=%d (shard %d/%d)  repeats=%d  batches=%d"
+            % (driver_label, access_levels, total_cases, shard_idx, shard_total, repeats, len(batches))
+        )
+        for p_name, p_batches in by_persona.items():
+            p_cases = len({q.id for b in p_batches for q in b.questions})
+            p_prompts = sum(len(b.questions) for b in p_batches)
+            p_upn = p_batches[0].expected_upn or "unset"
+            print(
+                "  access_level=%-18s account=%-30s %d cases x %d repeats = %d prompts"
+                % (p_name, p_upn, p_cases, repeats, p_prompts)
+            )
+        print(
+            "  Copilot credit prompt budget: %d cases x %d repeats across %d access level(s) = %d total_prompts"
+            % (total_cases, repeats, access_levels, total_prompts)
+        )
+        print("  active_gates=%s" % ",".join(checks))
+        return 0
+
+    selected = [q for idx, q in enumerate(all_q) if idx % shard_total == shard_idx]
     total_asks = len(selected) * repeats
-    target = args.target or settings.target or "copilot-chat"
     trace_targets = ("copilot-chat", "m365-copilot-chat-graph", "mcp-agent", "fabric-iq-mcp-reference")
     trace_on = (not args.no_trace) and (target in trace_targets)
     policy = load_gate_policy(
@@ -1777,12 +2077,34 @@ def parser() -> argparse.ArgumentParser:
     r.add_argument("--explain", choices=["followup", "inline", "off"])
     r.add_argument("--no-trace", action="store_true", help="skip DAX capture")
     r.add_argument("--no-publish", action="store_true", help="local files only, no Eventhouse")
-    r.add_argument("--target", help="evaluation target (default: copilot-chat)")
+    r.add_argument(
+        "--target",
+        help=(
+            "evaluation target (m365-agent for deployed declarative agents; "
+            "copilot-chat is the Copilot Chat baseline and does not reach declarative agents)"
+        ),
+    )
     r.add_argument("--transcript", help="transcript file path when using transcript-import / import")
     r.add_argument(
         "--from-m365-copilot-eval",
-        help="score saved results JSON/JSONL from Microsoft 365 Copilot Evaluations CLI",
+        help="score saved results JSON/JSONL or <persona>-run<k>.json folder from M365 Copilot Evaluations CLI",
     )
+    r.add_argument(
+        "--one-prompt-per-call",
+        action="store_true",
+        help="invoke one Evaluations CLI call per prompt for isolated Workspace Monitoring DAX windows (m365-agent)",
+    )
+    r.add_argument(
+        "--evals-driver",
+        choices=["auto", "wiqd", "runevals"],
+        help="Evaluations CLI driver for m365-agent (auto, wiqd, or runevals)",
+    )
+    r.add_argument(
+        "--judge-backend",
+        choices=["auto", "github-copilot", "azure"],
+        help="Evaluations CLI judge backend for m365-agent (auto, github-copilot, or azure)",
+    )
+    r.add_argument("--personas-config", help="path to personas.yaml mapping personas to sign-in env vars")
     r.add_argument("--gate-profile", choices=list(GATE_PROFILES_CLI), help="gate policy profile")
     r.add_argument("--gates", help="comma-separated gate check override (for example: value,artifact)")
     r.add_argument("--persona", help="persona context override")
@@ -1822,6 +2144,12 @@ def parser() -> argparse.ArgumentParser:
     g = sub.add_parser("golden-refresh", help="recompute expected values from reference DAX")
     g.add_argument("--golden", help="golden set path override (.yaml, .json, or .csv)")
     g.add_argument("--write", action="store_true")
+    g.add_argument(
+        "--by-persona",
+        action="store_true",
+        help="execute each question's reference DAX under its persona's delegated Power BI token",
+    )
+    g.add_argument("--personas-config", help="path to personas.yaml for --by-persona refresh")
 
     sc = sub.add_parser("shortcuts", help="shortcut the app tables from the KQL database into a lakehouse")
     sc.add_argument("--lakehouse-workspace", required=True)
@@ -1859,7 +2187,18 @@ def parser() -> argparse.ArgumentParser:
     gp_exp = gp_sub.add_parser("export", help="export golden set to external evaluation formats")
     gp_exp.add_argument("--format", choices=["m365-copilot-eval", "promptfoo"], required=True)
     gp_exp.add_argument("--golden", help="source golden file path")
-    gp_exp.add_argument("--out", required=True, help="output file path")
+    gp_exp.add_argument("--out", required=True, help="output file or directory path")
+    gp_exp.add_argument("--persona", help="export only questions matching a single persona (m365-copilot-eval)")
+    gp_exp.add_argument(
+        "--split-personas",
+        action="store_true",
+        help="export one dataset file per persona (m365-copilot-eval)",
+    )
+    gp_exp.add_argument(
+        "--evaluator-dir",
+        help="copy the self-contained cfeval_deterministic evaluator bundle into this directory",
+    )
+    gp_exp.add_argument("--personas-config", help="path to personas.yaml for persona ordering")
 
     gt = sub.add_parser("gate", help="apply release gate thresholds and emit JUnit XML / Markdown summary")
     gt.add_argument("run_folder", help="completed run directory")
@@ -1903,6 +2242,7 @@ def parser() -> argparse.ArgumentParser:
     pln.add_argument("--no-trace", action="store_true")
     pln.add_argument("--persona", help="persona filter")
     pln.add_argument("--shard", help="question shard i/N")
+    pln.add_argument("--personas-config", help="path to personas.yaml")
 
     trp = sub.add_parser("trace", help="workspace monitoring diagnostics")
     trp_sub = trp.add_subparsers(dest="trace_action", required=True)
@@ -1920,7 +2260,18 @@ def parser() -> argparse.ArgumentParser:
     exp.add_argument("--format", choices=["otel", "promptfoo", "foundry", "m365-copilot-eval"], required=True)
     exp.add_argument("--run-dir", help="completed run directory (required for otel and foundry)")
     exp.add_argument("--golden", help="golden set path (used by promptfoo and m365-copilot-eval)")
-    exp.add_argument("--out", required=True, help="output file path")
+    exp.add_argument("--out", required=True, help="output file or directory path")
+    exp.add_argument("--persona", help="export only questions matching a single persona (m365-copilot-eval)")
+    exp.add_argument(
+        "--split-personas",
+        action="store_true",
+        help="export one dataset file per persona (m365-copilot-eval)",
+    )
+    exp.add_argument(
+        "--evaluator-dir",
+        help="copy the self-contained cfeval_deterministic evaluator bundle into this directory",
+    )
+    exp.add_argument("--personas-config", help="path to personas.yaml for persona ordering")
 
     sub.add_parser("targets", help="list registered evaluation targets")
 

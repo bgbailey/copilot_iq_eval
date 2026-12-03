@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import json
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -164,6 +165,12 @@ details.ask-row > summary:focus-visible {
   gap: 0.6rem 1rem;
   margin-bottom: 0.75rem;
 }
+.external-scores {
+  margin: 0.75rem 0;
+}
+.external-scores table {
+  margin-top: 0.35rem;
+}
 pre {
   background: #f1f5f9;
   border: 1px solid var(--border);
@@ -204,13 +211,142 @@ def _fmt_ms(value: Any) -> str:
 
 def _verdict_badge_class(verdict: str) -> str:
     v = verdict.upper()
-    if v == "PASS":
+    if v in ("PASS", "PASSED", "OK", "TRUE"):
         return "badge badge-pass"
-    if v in ("FAIL", "ERROR"):
+    if v in ("FAIL", "FAILED", "ERROR", "FALSE"):
         return "badge badge-fail"
-    if v in ("INCOMPLETE", "INCONCLUSIVE"):
+    if v in ("INCOMPLETE", "INCONCLUSIVE", "WARN", "SKIP", "SKIPPED"):
         return "badge badge-warn"
     return "badge badge-neutral"
+
+
+def _target_display(target: str) -> tuple[str, str]:
+    normalized = (target or "").strip().lower()
+    if normalized in ("copilot-chat", "m365-copilot-chat-graph", "copilot-chat-api"):
+        return (
+            "copilot-chat (baseline)",
+            "Copilot Chat baseline (preview API) — does not reach declarative agents",
+        )
+    if normalized in ("m365-agent", "wiqd", "wiqd-agent", "work-iq-agent"):
+        return (
+            "m365-agent",
+            "Deployed declarative agent via Work IQ Dev Tools / Evaluations CLI",
+        )
+    if normalized == "m365-eval-import":
+        return (
+            "m365-eval-import",
+            "Imported Microsoft 365 Copilot Evaluations CLI results",
+        )
+    return (target, "")
+
+
+def _load_asks_by_id(folder: Path) -> dict[str, dict[str, Any]]:
+    if not folder.exists():
+        return {}
+    sink = JsonlSink(folder)
+    asks_by_id: dict[str, dict[str, Any]] = {}
+    for raw in sink.read("EvalAsk"):
+        ask = dict(raw)
+        aid = str(ask.get("AskId") or "")
+        if aid:
+            asks_by_id[aid] = ask
+    return asks_by_id
+
+
+def _render_external_scores(external_scores: Any) -> str:
+    scores_map: Mapping[str, Any] | None = None
+    if isinstance(external_scores, Mapping):
+        scores_map = external_scores
+    elif isinstance(external_scores, str) and external_scores.strip():
+        try:
+            decoded = json.loads(external_scores)
+        except json.JSONDecodeError:
+            decoded = None
+        if isinstance(decoded, Mapping):
+            scores_map = decoded
+    if not scores_map:
+        return ""
+
+    rows_html: list[str] = []
+    for eval_name, entry in scores_map.items():
+        if isinstance(entry, Mapping):
+            score_val = entry.get("score")
+            count_val = entry.get("count")
+            if score_val is not None and count_val is not None:
+                score_display = f"{score_val} (count: {count_val})"
+            elif score_val is not None:
+                score_display = str(score_val)
+            elif count_val is not None:
+                score_display = str(count_val)
+            else:
+                score_display = "n/a"
+
+            raw_result = (
+                entry.get("result")
+                if entry.get("result") not in (None, "")
+                else entry.get("verdict")
+                if entry.get("verdict") not in (None, "")
+                else entry.get("status")
+                if entry.get("status") not in (None, "")
+                else entry.get("outcome")
+            )
+            if raw_result not in (None, ""):
+                result_display = str(raw_result)
+            elif isinstance(entry.get("passed"), bool):
+                result_display = "pass" if entry["passed"] else "fail"
+            elif entry.get("error") not in (None, ""):
+                result_display = "error"
+            else:
+                result_display = "n/a"
+
+            threshold_val = entry.get("threshold")
+            threshold_display = "n/a" if threshold_val is None else str(threshold_val)
+
+            reason_val = str(entry.get("reason") or "").strip()
+            error_val = str(entry.get("error") or "").strip()
+            if reason_val and error_val:
+                reason_display = f"{reason_val} | error: {error_val}"
+            elif error_val:
+                reason_display = error_val
+            elif reason_val:
+                reason_display = reason_val
+            else:
+                reason_display = str(entry.get("explanation") or entry.get("message") or "")
+        else:
+            score_display = "n/a" if entry is None else str(entry)
+            result_display = "n/a"
+            threshold_display = "n/a"
+            reason_display = ""
+
+        badge_cls = _verdict_badge_class(result_display)
+        rows_html.append(
+            "<tr>"
+            f"<td><code>{_esc(eval_name)}</code></td>"
+            f"<td><code>{_esc(score_display)}</code></td>"
+            f'<td><span class="{badge_cls}">{_esc(result_display)}</span></td>'
+            f"<td><code>{_esc(threshold_display)}</code></td>"
+            f"<td>{_esc(reason_display)}</td>"
+            "</tr>"
+        )
+
+    if not rows_html:
+        return ""
+
+    return (
+        '<div class="external-scores">'
+        "<strong>CLI Evaluator Scores (preserved verbatim):</strong>"
+        "<table>"
+        "<thead><tr>"
+        '<th scope="col">Evaluator</th>'
+        '<th scope="col">Score / Count</th>'
+        '<th scope="col">Result</th>'
+        '<th scope="col">Threshold</th>'
+        '<th scope="col">Reason / Error</th>'
+        "</tr></thead>"
+        f"<tbody>{''.join(rows_html)}</tbody>"
+        "</table>"
+        "</div>"
+    )
 
 
 def _select_primary_results(
@@ -304,12 +440,27 @@ def render_html_report(
     dst = Path(out_path) if out_path is not None else folder / "report.html"
 
     run_row, qmap, result_rows, queries_by_ask = _load_run_bundle(folder)
+    asks_by_id = _load_asks_by_id(folder)
     repeats_k = max(
         1,
         int(run_row.get("K") or run_row.get("Repeats") or 0)
         or max((int(r.get("Attempt") or 1) for r in result_rows), default=1),
     )
-    stats = summarize_run_stats(result_rows, k=repeats_k)
+    stats_rows: list[dict[str, Any]] = []
+    for res in result_rows:
+        if not str(res.get("Persona") or "").strip():
+            aid = str(res.get("AskId") or "")
+            qid = str(res.get("QuestionId") or "")
+            fallback_persona = str(
+                asks_by_id.get(aid, {}).get("Persona") or qmap.get(qid, {}).get("Persona") or ""
+            ).strip()
+            if fallback_persona:
+                enriched = dict(res)
+                enriched["Persona"] = fallback_persona
+                stats_rows.append(enriched)
+                continue
+        stats_rows.append(res)
+    stats = summarize_run_stats(stats_rows, k=repeats_k)
 
     comparison: dict[str, Any] | None = None
     compare_run_id = ""
@@ -336,6 +487,20 @@ def render_html_report(
     run_name = str(run_row.get("RunName") or run_id)
     target = str(run_row.get("Target") or "copilot-chat")
     surface = str(run_row.get("Surface") or target)
+    target_badge, target_note = _target_display(target)
+    is_simulated = surface.strip().lower() in ("simulated", "mock") or target.strip().lower() in ("simulated", "mock")
+    is_copilot_chat_baseline = (
+        target.strip().lower() in ("copilot-chat", "m365-copilot-chat-graph", "copilot-chat-api") and not is_simulated
+    )
+    baseline_callout_html = ""
+    if is_copilot_chat_baseline:
+        baseline_callout_html = (
+            '<div class="callout-warn" role="note">'
+            "<strong>Copilot Chat baseline:</strong> This run targeted the Microsoft 365 Copilot Chat preview API "
+            "(<code>copilot-chat</code>), which does not reach deployed declarative agents. Use "
+            "<code>m365-agent</code> (Work IQ Dev Tools / Evaluations CLI) to evaluate a declarative agent."
+            "</div>"
+        )
 
     routing_dist: dict[str, int] = {}
     lat_vals: list[float] = []
@@ -409,6 +574,46 @@ def render_html_report(
             "</section>"
         )
 
+    persona_section_html = ""
+    by_persona = stats.get("by_persona") or {}
+    if by_persona:
+        persona_rows_html: list[str] = []
+        for persona_name, p_data in by_persona.items():
+            p_low = float(p_data.get("wilson_low") or 0.0)
+            p_high = float(p_data.get("wilson_high") or 0.0)
+            persona_rows_html.append(
+                "<tr>"
+                f"<td>{_esc(persona_name)}</td>"
+                f"<td>{int(p_data.get('question_count') or 0)}</td>"
+                f"<td>{int(p_data.get('total_asks') or 0)}</td>"
+                f"<td>{int(p_data.get('passed_asks') or 0)}</td>"
+                f"<td>{_fmt_pct(p_data.get('pass_rate'))}</td>"
+                f"<td>{_fmt_pct(p_data.get('mean_pass_pow_k'))}</td>"
+                f"<td>{_fmt_pct(p_data.get('observed_all_pass_rate'))}</td>"
+                f"<td>[{p_low:.3f}, {p_high:.3f}]</td>"
+                "</tr>"
+            )
+        persona_section_html = (
+            '<section aria-label="Persona breakdown">'
+            "<h2>Access Level (Persona) Breakdown</h2>"
+            "<table>"
+            "<thead>"
+            "<tr>"
+            '<th scope="col">Access Level (Persona)</th>'
+            '<th scope="col">Questions</th>'
+            '<th scope="col">Asks</th>'
+            '<th scope="col">Passed</th>'
+            '<th scope="col">Pass Rate</th>'
+            '<th scope="col">pass^k</th>'
+            '<th scope="col">Observed All-Pass</th>'
+            '<th scope="col">95% Wilson CI</th>'
+            "</tr>"
+            "</thead>"
+            f"<tbody>{''.join(persona_rows_html)}</tbody>"
+            "</table>"
+            "</section>"
+        )
+
     cat_rows_html: list[str] = []
     by_cat = stats.get("by_category") or {}
     for cat_name, cat_data in by_cat.items():
@@ -433,11 +638,18 @@ def render_html_report(
         qid = str(res.get("QuestionId") or "")
         attempt = int(res.get("Attempt") or 1)
         q_meta = qmap.get(qid, {})
+        ask_meta = asks_by_id.get(ask_id, {})
         question_text = str(res.get("Question") or q_meta.get("Question") or "")
         verdict_str = str(res.get("Verdict") or "UNKNOWN")
         match_kind = str(res.get("MatchKind") or "n/a")
         extraction_method = str(res.get("ExtractionMethod") or "n/a")
         routing_ev = str(res.get("RoutingEvidence") or dominant_routing)
+        persona_val = str(res.get("Persona") or ask_meta.get("Persona") or q_meta.get("Persona") or "").strip()
+        test_user_val = str(res.get("TestUser") or ask_meta.get("TestUser") or "").strip()
+        external_scores_raw = (
+            ask_meta.get("ExternalScores") if ask_meta.get("ExternalScores") is not None else res.get("ExternalScores")
+        )
+        external_scores_html = _render_external_scores(external_scores_raw)
 
         exp_val = res.get("ExpectedValue")
         if exp_val is None:
@@ -465,6 +677,11 @@ def render_html_report(
         else:
             reasons_text = str(reasons)
 
+        persona_kv = f"<div><strong>Persona:</strong> <code>{_esc(persona_val)}</code></div>" if persona_val else ""
+        test_user_kv = (
+            f"<div><strong>TestUser:</strong> <code>{_esc(test_user_val)}</code></div>" if test_user_val else ""
+        )
+
         ask_blocks.append(
             '<details class="ask-row">'
             "<summary>"
@@ -480,8 +697,11 @@ def render_html_report(
             f"<code>{_esc(ext_display)}</code></div>"
             f"<div><strong>Routing Evidence:</strong> <code>{_esc(routing_ev)}</code></div>"
             f"<div><strong>Citations:</strong> {_esc(citations_display)}</div>"
+            f"{persona_kv}"
+            f"{test_user_kv}"
             f"<div><strong>AskId:</strong> <code>{_esc(ask_id)}</code></div>"
             "</div>"
+            f"{external_scores_html}"
             f"<div><strong>Answer:</strong><pre>{_esc(answer_text)}</pre></div>"
             + (f"<div><strong>Notes:</strong> {_esc(reasons_text)}</div>" if reasons_text else "")
             + f"<div><strong>DAX Preview:</strong><pre>{_esc(dax_preview)}</pre></div>"
@@ -492,10 +712,13 @@ def render_html_report(
         ask_blocks.append("<p>No ask results recorded in this run.</p>")
 
     ci_label = f"95% Wilson CI [{ci_low:.3f}, {ci_high:.3f}] ({_fmt_pct(ci_low)} - {_fmt_pct(ci_high)})"
-    surface_sub = (
-        f"Surface: <code>{_esc(surface)}</code> &middot; "
-        f'Evidence: <span class="badge badge-neutral">{_esc(dominant_routing)}</span>'
-    )
+    surface_sub_parts = [
+        f"Surface: <code>{_esc(surface)}</code>",
+        f'Evidence: <span class="badge badge-neutral">{_esc(dominant_routing)}</span>',
+    ]
+    if target_note and not is_simulated:
+        surface_sub_parts.append(_esc(target_note))
+    surface_sub = " &middot; ".join(surface_sub_parts)
 
     doc = f"""<!doctype html>
 <html lang="en">
@@ -511,6 +734,7 @@ def render_html_report(
       <h1>{_esc(run_name)}</h1>
       <div class="meta">
         Run ID: <code>{_esc(run_id)}</code> &middot;
+        Target: <code>{_esc(target_badge)}</code> &middot;
         Questions: {int(stats.get("question_count") or 0)} &middot;
         Scored Asks: {int(stats.get("total_asks") or 0)}
       </div>
@@ -529,7 +753,7 @@ def render_html_report(
       </div>
       <div class="card">
         <div class="card-label">Target &amp; Routing Evidence</div>
-        <div class="card-value"><span class="badge badge-neutral">{_esc(target)}</span></div>
+        <div class="card-value"><span class="badge badge-neutral">{_esc(target_badge)}</span></div>
         <div class="card-sub">{surface_sub}</div>
       </div>
       <div class="card">
@@ -539,7 +763,11 @@ def render_html_report(
       </div>
     </section>
 
+    {baseline_callout_html}
+
     {compare_html}
+
+    {persona_section_html}
 
     <section aria-label="Category breakdown">
       <h2>Category Breakdown</h2>

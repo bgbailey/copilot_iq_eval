@@ -31,7 +31,7 @@ questions:
     case_type: scalar
     category: named-source
     criticality: critical
-    persona: finance-analyst
+    persona: finance_analyst
     intent:
       measure: Gross Revenue
       grouping: Total
@@ -57,6 +57,8 @@ questions:
 ```
 
 Follow the [Power BI Copilot prompt structure](https://learn.microsoft.com/en-us/power-bi/create-reports/copilot-ask-data-question): state the **measure**, **grouping**, **date context**, and **filters** explicitly on deterministic cases, add `paraphrases` (`2+` alternate phrasings on critical KPIs to catch brittle measure synonyms), and use separate `clarification` cases to test underspecified prompts.
+
+Align every `persona` field to the `snake_case` entries in [`config/personas.yaml`](../../config/personas.yaml) (`executive`, `finance_analyst`, `sales_leader`, `ops_manager`, `regional_emea`, `restricted_viewer`). Personas select the signed-in test account (and per-persona `cfeval golden-refresh` ground truth) without mutating prompt text.
 
 ## Choosing the Right `case_type`
 
@@ -115,6 +117,22 @@ cfeval golden lint data/golden/my-suite.yaml
 ```
 
 *(The top-level alias `cfeval golden-lint data/golden/my-suite.yaml` runs schema + lint checks in one step.)*
+
+## Grow the Set from Production
+
+Treat your golden set as a living regression suite fueled by real failure modes—never as a one-time exercise:
+
+1. **Triage deployed-agent feedback (`wiqd agent monitor` / Agent Builder Monitor tab)**: Review thumbs-down responses, unanswered business questions, and misrouted prompts logged in the Agent Builder **Monitor** tab or via Work IQ Dev Tools:
+   ```powershell
+   wiqd agent monitor --agent-id "T_contoso-sales.declarativeAgent"
+   ```
+2. **Audit high-risk prompts via Microsoft Purview**: Pull reviewed failure patterns from **Microsoft Purview DSPM for AI** and **eDiscovery** (under tenant governance approval) to spot measure ambiguity, stale-artifact citations, or cross-persona access edge cases.
+3. **Sanitize into synthetic Contoso cases before committing**: Rewrite every harvested prompt into synthetic **Contoso** entities, measures, fiscal periods, and `@contoso.com` personas—never commit real customer names, tenant GUIDs, workspace/item IDs, employee UPNs, or live production answers.
+4. **Refresh, lint, and verify hygiene**: Attach deterministic `reference_dax` and `decoys`, verify schema and public wording hygiene, and lock the case in CI:
+   ```powershell
+   python -m cfeval golden lint data/golden/my-suite.yaml
+   python tools/check_public_wording.py
+   ```
 
 ## Related Pages
 

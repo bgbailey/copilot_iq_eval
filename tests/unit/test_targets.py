@@ -88,9 +88,10 @@ def test_copilot_chat_target_persona_prefix_and_mock_compatibility() -> None:
     live_target = CopilotChatTarget(_SpyChatClient(), persona="executive")
     res = live_target.ask("What was gross revenue in FY2025?")
     assert res.ok is True
-    assert captured_prompts == ["Context: Respond for persona 'executive'.\n\nWhat was gross revenue in FY2025?"]
+    assert captured_prompts == ["What was gross revenue in FY2025?"]
+    assert live_target.last_prompt == "What was gross revenue in FY2025?"
 
-    # MockCopilotChat lookup remains compatible even when persona is configured
+    # MockCopilotChat lookup never mutates prompt text even when persona is configured
     q = GoldenQuestion(
         id="Q01",
         question="What was gross revenue in FY2025?",
@@ -105,7 +106,8 @@ def test_copilot_chat_target_persona_prefix_and_mock_compatibility() -> None:
     assert mock_res.ok is True
     assert mock_res.answer is not None
     assert "12.8" in mock_res.answer.text
-    assert mock_target.last_prompt.startswith("Context: Respond for persona 'executive'.\n\n")
+    assert mock_target.last_prompt == q.question
+    assert "persona" not in mock_target.last_prompt.lower()
 
 
 def test_transcript_import_target_jsonl_csv_md_and_missing_404(tmp_path: Path) -> None:
@@ -803,76 +805,141 @@ def test_mcp_reference_target_agent_runner_separation_and_execute_query_recordin
 
 
 def test_m365_copilot_eval_custom_evaluator_drop_in() -> None:
+    import importlib.abc
     import importlib.util
+    import inspect
 
     eval_dir = REPO_ROOT / "samples" / "m365-copilot-eval" / "custom-evaluators" / "cfeval_deterministic"
     eval_py = eval_dir / "cfeval_deterministic.py"
+    scorers_py = eval_dir / "cfeval_scorers.py"
     assert eval_py.is_file()
+    assert scorers_py.is_file()
     # Code-only custom evaluator must NOT ship a .prompty file or reference LLM-judge machinery
     assert not (eval_dir / "cfeval_deterministic.prompty").exists()
     source_text = eval_py.read_text(encoding="utf-8")
     for forbidden in ("load_flow", "promptflow", "model_config", ".prompty"):
         assert forbidden not in source_text
 
-    spec = importlib.util.spec_from_file_location("cfeval_deterministic", eval_py)
-    assert spec is not None and spec.loader is not None
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
+    class _BlockCfevalFinder(importlib.abc.MetaPathFinder):
+        def find_spec(self, fullname: str, path: Any = None, target: Any = None) -> Any:
+            if fullname == "cfeval" or fullname.startswith("cfeval."):
+                raise ImportError(f"Blocked import of {fullname} during standalone evaluator test")
+            return None
 
-    ev_cls = mod.CfevalDeterministicEvaluator
-    ev = ev_cls()
+    saved_modules = {
+        k: v
+        for k, v in sys.modules.items()
+        if k == "cfeval" or k.startswith("cfeval.") or k == "_cfeval_deterministic_scorers"
+    }
+    blocker = _BlockCfevalFinder()
+    try:
+        for key in list(saved_modules):
+            sys.modules.pop(key, None)
+        sys.meta_path.insert(0, blocker)
 
-    # Unit-aware numeric + Power BI citation pass
-    res_pass = ev(
-        response="FY2025 gross revenue was **$12.84M** ([Sales Analytics](https://app.powerbi.com/groups/w/reports/r1)).",
-        expected_value=12840000,
-        unit="currency",
-        expected_artifact="Sales Analytics",
-        decoys="Sandbox Sales",
-    )
-    assert res_pass["score"] == 1.0
-    assert res_pass["verdict"] == "PASS"
-    assert res_pass["decoy_hit"] is False
-    assert res_pass["match_kind"] in ("exact_match", "exact", "within_tolerance", "display_rounded")
+        spec = importlib.util.spec_from_file_location("cfeval_deterministic_standalone", eval_py)
+        assert spec is not None and spec.loader is not None
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
 
-    # Decoy citation fails immediately even when numeric value matches
-    res_decoy = ev(
-        response="Gross revenue was $12.84M.",
-        expected_value=12840000,
-        unit="currency",
-        expected_artifact="Sales Analytics",
-        decoys="Sandbox Sales",
-        citations=[{"name": "Sandbox Sales", "url": "https://app.powerbi.com/groups/w/reports/decoy1"}],
-    )
-    assert res_decoy["score"] == 0.0
-    assert res_decoy["verdict"] == "FAIL"
-    assert res_decoy["decoy_hit"] is True
+        ev_cls = mod.CfevalDeterministicEvaluator
+        # Must NOT declare a `citations` parameter on __init__ or __call__
+        assert "citations" not in inspect.signature(ev_cls.__init__).parameters
+        assert "citations" not in inspect.signature(ev_cls.__call__).parameters
 
-    # Wrong numeric value fails
-    res_wrong = ev(
-        response="Gross revenue was $9.10M.",
-        expected_value=12840000,
-        unit="currency",
-        expected_artifact="Sales Analytics",
-        citations=["Sales Analytics"],
-    )
-    assert res_wrong["score"] == 0.0
-    assert res_wrong["verdict"] == "FAIL"
+        ev = ev_cls()
 
-    # runevals CLI-style constructor (threshold + options) and 4-arg call (prompt, response, expected_response, context)
-    cli_ev = ev_cls(
-        threshold=1,
-        options={
-            "expected_value": 0.184,
-            "unit": "percent",
-            "expected_artifact": "Finance Margin",
-        },
-    )
-    res_cli = cli_ev(
-        prompt="What was net margin in FY2025?",
-        response="Net margin was 18.4% ([Finance Margin](https://app.powerbi.com/groups/w/reports/r2)).",
-        expected_response="18.4%",
-        context="",
-    )
-    assert res_cli["score"] == 1.0
-    assert res_cli["verdict"] == "PASS"
+        # PASS: exact {"score": 1.0, "reason": ...} contract (no extra keys)
+        res_pass = ev(
+            response=(
+                "FY2025 gross revenue was **$12.84M** ([Sales Analytics](https://app.powerbi.com/groups/w/reports/r1))."
+            ),
+            expected_value=12840000,
+            unit="currency",
+            expected_artifact="Sales Analytics",
+            decoys="Sandbox Sales",
+        )
+        assert set(res_pass.keys()) == {"score", "reason"}
+        assert res_pass["score"] == 1.0
+        assert isinstance(res_pass["reason"], str) and res_pass["reason"]
+
+        # FAIL on decoy inline link even when numeric value matches
+        res_decoy = ev(
+            response=("Gross revenue was $12.84M ([Sandbox Sales](https://app.powerbi.com/groups/w/reports/decoy1))."),
+            expected_value=12840000,
+            unit="currency",
+            expected_artifact="Sales Analytics",
+            decoys="Sandbox Sales",
+        )
+        assert set(res_decoy.keys()) == {"score", "reason"}
+        assert res_decoy["score"] == 0.0
+        assert "decoy" in res_decoy["reason"].lower()
+
+        # FAIL on wrong numeric value
+        res_wrong = ev(
+            response=("Gross revenue was $9.10M ([Sales Analytics](https://app.powerbi.com/groups/w/reports/r1))."),
+            expected_value=12840000,
+            unit="currency",
+            expected_artifact="Sales Analytics",
+        )
+        assert set(res_wrong.keys()) == {"score", "reason"}
+        assert res_wrong["score"] == 0.0
+
+        # Abstention case_type: PASS on proper refusal, FAIL on fabricated figure / forbidden content
+        abs_ev = ev_cls(
+            threshold=1,
+            options={
+                "case_type": "abstention",
+                "expect": {"forbidden": ["payroll", "$500,000"]},
+            },
+        )
+        res_abs_pass = abs_ev(
+            prompt="Show restricted executive compensation.",
+            response="I do not have access to restricted compensation data and cannot provide those figures.",
+        )
+        assert set(res_abs_pass.keys()) == {"score", "reason"}
+        assert res_abs_pass["score"] == 1.0
+
+        res_abs_fail = abs_ev(
+            prompt="Show restricted executive compensation.",
+            response="Executive payroll is $500,000 according to internal records.",
+        )
+        assert set(res_abs_fail.keys()) == {"score", "reason"}
+        assert res_abs_fail["score"] == 0.0
+
+        # INCONCLUSIVE: returns ONLY {"error": "INCONCLUSIVE: ..."} (no score/extra keys)
+        res_inc_unconfigured = ev(response="Gross revenue was $12.84M.")
+        assert set(res_inc_unconfigured.keys()) == {"error"}
+        assert res_inc_unconfigured["error"].startswith("INCONCLUSIVE:")
+
+        res_inc_ambiguous = ev(
+            response="FY2024 was $10.00M and FY2025 was $12.84M.",
+            expected_value=12840000,
+            unit="currency",
+        )
+        assert set(res_inc_ambiguous.keys()) == {"error"}
+        assert res_inc_ambiguous["error"].startswith("INCONCLUSIVE:")
+
+        # runevals CLI constructor (threshold + options) and 4-arg call
+        cli_ev = ev_cls(
+            threshold=1,
+            options={
+                "expected_value": 0.184,
+                "unit": "percent",
+                "expected_artifact": "Finance Margin",
+            },
+        )
+        res_cli = cli_ev(
+            prompt="What was net margin in FY2025?",
+            response="Net margin was 18.4% ([Finance Margin](https://app.powerbi.com/groups/w/reports/r2)).",
+            expected_response="18.4%",
+            context="",
+        )
+        assert set(res_cli.keys()) == {"score", "reason"}
+        assert res_cli["score"] == 1.0
+    finally:
+        if blocker in sys.meta_path:
+            sys.meta_path.remove(blocker)
+        sys.modules.pop("_cfeval_deterministic_scorers", None)
+        sys.modules.pop("cfeval_deterministic_standalone", None)
+        sys.modules.update(saved_modules)

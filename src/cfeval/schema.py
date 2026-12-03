@@ -144,6 +144,7 @@ TABLES: dict[str, dict[str, Any]] = {
             ("RowId", "string"),
             ("Target", "string"),
             ("Persona", "string"),
+            ("ExternalScores", "dynamic"),
         ],
     },
     "FabricIqQuery": {

@@ -137,6 +137,20 @@ def test_bundled_package_resources_match_repo_files(monkeypatch, tmp_path: Path)
     pairs = [
         (ROOT / "schemas" / "golden.schema.json", pkg_dir / "resources" / "golden.schema.json"),
         (ROOT / "config" / "gates.yaml", pkg_dir / "resources" / "gates.yaml"),
+        (ROOT / "config" / "personas.yaml", pkg_dir / "resources" / "personas.yaml"),
+        (
+            ROOT
+            / "samples"
+            / "m365-copilot-eval"
+            / "custom-evaluators"
+            / "cfeval_deterministic"
+            / "cfeval_deterministic.py",
+            pkg_dir / "resources" / "m365_copilot_eval" / "cfeval_deterministic.py",
+        ),
+        (
+            ROOT / "samples" / "m365-copilot-eval" / "custom-evaluators" / "cfeval_deterministic" / "cfeval_scorers.py",
+            pkg_dir / "scorers.py",
+        ),
         (
             ROOT / "data" / "judge_calibration" / "answers.jsonl",
             pkg_dir / "resources" / "judge_calibration_answers.jsonl",

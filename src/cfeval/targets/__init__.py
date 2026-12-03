@@ -8,6 +8,7 @@ from typing import Any
 
 from .copilot_chat import CopilotChatTarget
 from .data_agent import FabricDataAgentTarget
+from .m365_agent import M365AgentTarget, M365EvalImportTarget
 from .mcp_reference import FabricIqMcpReferenceTarget, McpReferenceTarget
 from .transcript_import import TranscriptImportTarget
 
@@ -23,12 +24,18 @@ _ALIASES: dict[str, str] = {
     "fabric-iq-mcp-reference": "mcp-agent",
     "mcp-reference": "mcp-agent",
     "data-agent": "fabric-data-agent",
+    "wiqd-agent": "m365-agent",
+    "work-iq-agent": "m365-agent",
+    "evaluations-cli": "m365-agent",
+    "m365-copilot-eval-import": "m365-eval-import",
 }
 _BUILTIN_CLASSES = {
     CopilotChatTarget,
     TranscriptImportTarget,
     McpReferenceTarget,
     FabricDataAgentTarget,
+    M365AgentTarget,
+    M365EvalImportTarget,
 }
 
 
@@ -75,6 +82,8 @@ def _register_builtins() -> None:
         TranscriptImportTarget,
         McpReferenceTarget,
         FabricDataAgentTarget,
+        M365AgentTarget,
+        M365EvalImportTarget,
     ):
         register_target(cls.name, cls, metadata={"source": "builtin"})
 
@@ -139,6 +148,8 @@ __all__ = [
     "CopilotChatTarget",
     "FabricDataAgentTarget",
     "FabricIqMcpReferenceTarget",
+    "M365AgentTarget",
+    "M365EvalImportTarget",
     "McpReferenceTarget",
     "TranscriptImportTarget",
     "UnknownTargetError",

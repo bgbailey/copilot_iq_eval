@@ -106,9 +106,13 @@ ask the golden set and score it (Local scoring or Foundry Evaluations scoring)
 | `--explain` | `followup`, `inline`, `off` | — |  |
 | `--no-trace` | — | `False` | skip DAX capture |
 | `--no-publish` | — | `False` | local files only, no Eventhouse |
-| `--target` | — | — | evaluation target (default: copilot-chat) |
+| `--target` | — | — | evaluation target (m365-agent for deployed declarative agents; copilot-chat is the Copilot Chat baseline and does not reach declarative agents) |
 | `--transcript` | — | — | transcript file path when using transcript-import / import |
-| `--from-m365-copilot-eval` | — | — | score saved results JSON/JSONL from Microsoft 365 Copilot Evaluations CLI |
+| `--from-m365-copilot-eval` | — | — | score saved results JSON/JSONL or <persona>-run<k>.json folder from M365 Copilot Evaluations CLI |
+| `--one-prompt-per-call` | — | `False` | invoke one Evaluations CLI call per prompt for isolated Workspace Monitoring DAX windows (m365-agent) |
+| `--evals-driver` | `auto`, `wiqd`, `runevals` | — | Evaluations CLI driver for m365-agent (auto, wiqd, or runevals) |
+| `--judge-backend` | `auto`, `github-copilot`, `azure` | — | Evaluations CLI judge backend for m365-agent (auto, github-copilot, or azure) |
+| `--personas-config` | — | — | path to personas.yaml mapping personas to sign-in env vars |
 | `--gate-profile` | `auto`, `with_engine_evidence`, `without_engine_evidence`, `tool_call_evidence`, `work_iq` | — | gate policy profile |
 | `--gates` | — | — | comma-separated gate check override (for example: value,artifact) |
 | `--persona` | — | — | persona context override |
@@ -156,6 +160,8 @@ recompute expected values from reference DAX
 |---|---|---|---|
 | `--golden` | — | — | golden set path override (.yaml, .json, or .csv) |
 | `--write` | — | `False` |  |
+| `--by-persona` | — | `False` | execute each question's reference DAX under its persona's delegated Power BI token |
+| `--personas-config` | — | — | path to personas.yaml for --by-persona refresh |
 
 ## `cfeval shortcuts`
 
@@ -261,6 +267,7 @@ preview planned attempts, active gates, and estimated duration
 | `--no-trace` | — | `False` |  |
 | `--persona` | — | — | persona filter |
 | `--shard` | — | — | question shard i/N |
+| `--personas-config` | — | — | path to personas.yaml |
 
 ## `cfeval trace`
 
@@ -291,7 +298,11 @@ export runs or golden sets to OTel, Promptfoo, Foundry, or M365 Eval formats
 | `--format` | `otel`, `promptfoo`, `foundry`, `m365-copilot-eval` | — |  |
 | `--run-dir` | — | — | completed run directory (required for otel and foundry) |
 | `--golden` | — | — | golden set path (used by promptfoo and m365-copilot-eval) |
-| `--out` | — | — | output file path |
+| `--out` | — | — | output file or directory path |
+| `--persona` | — | — | export only questions matching a single persona (m365-copilot-eval) |
+| `--split-personas` | — | `False` | export one dataset file per persona (m365-copilot-eval) |
+| `--evaluator-dir` | — | — | copy the self-contained cfeval_deterministic evaluator bundle into this directory |
+| `--personas-config` | — | — | path to personas.yaml for persona ordering |
 
 ## `cfeval targets`
 

@@ -61,6 +61,7 @@ copilot-chat = "cfeval.targets.copilot_chat:CopilotChatTarget"
 import = "cfeval.targets.transcript_import:TranscriptImportTarget"
 fabric-iq-mcp-reference = "cfeval.targets.mcp_reference:FabricIqMcpReferenceTarget"
 fabric-data-agent = "cfeval.targets.data_agent:FabricDataAgentTarget"
+m365-agent = "cfeval.targets.m365_agent:M365AgentTarget"
 
 [tool.setuptools.dynamic]
 version = {attr = "cfeval.__version__"}
@@ -69,7 +70,7 @@ version = {attr = "cfeval.__version__"}
 where = ["src"]
 
 [tool.setuptools.package-data]
-cfeval = ["kql/*.kql", "resources/*.json", "resources/*.yaml", "resources/*.jsonl", "sample/*.csv", "sample/*.yaml", "py.typed"]
+cfeval = ["kql/*.kql", "resources/*.json", "resources/*.yaml", "resources/*.jsonl", "resources/m365_copilot_eval/*.py", "sample/*.csv", "sample/*.yaml", "py.typed"]
 
 [tool.pytest.ini_options]
 minversion = "8.0"

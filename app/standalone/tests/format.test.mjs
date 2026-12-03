@@ -28,9 +28,16 @@ test('backendLabel maps built-in and Foundry backends cleanly', () => {
 });
 
 test('targetLabel maps pluggable target identifiers and handles missing values', () => {
-  assert.equal(targetLabel('copilot-chat'), 'Microsoft 365 Copilot Chat');
-  assert.equal(targetLabel('m365-copilot-chat-graph'), 'Microsoft 365 Copilot Chat');
-  assert.equal(targetLabel('copilot-chat-api'), 'Microsoft 365 Copilot Chat');
+  assert.equal(targetLabel('copilot-chat'), 'Microsoft 365 Copilot Chat (baseline)');
+  assert.equal(targetLabel('m365-copilot-chat-graph'), 'Microsoft 365 Copilot Chat (baseline)');
+  assert.equal(targetLabel('copilot-chat-api'), 'Microsoft 365 Copilot Chat (baseline)');
+  assert.equal(targetLabel('m365-agent'), 'M365 Declarative Agent (Work IQ / Evaluations CLI)');
+  assert.equal(targetLabel('wiqd'), 'M365 Declarative Agent (Work IQ / Evaluations CLI)');
+  assert.equal(targetLabel('wiqd-agent'), 'M365 Declarative Agent (Work IQ / Evaluations CLI)');
+  assert.equal(targetLabel('work-iq-agent'), 'M365 Declarative Agent (Work IQ / Evaluations CLI)');
+  assert.equal(targetLabel('m365-eval-import'), 'M365 Copilot Evaluations CLI (imported)');
+  assert.equal(targetLabel('m365-copilot-eval'), 'M365 Copilot Evaluations CLI');
+  assert.equal(targetLabel('evaluations-cli'), 'M365 Copilot Evaluations CLI');
   assert.equal(targetLabel('simulated'), 'Simulated tenant');
   assert.equal(targetLabel('transcript-import'), 'Imported transcript');
   assert.equal(targetLabel('import'), 'Imported transcript');

@@ -50,7 +50,14 @@ export function targetLabel(target?: string | null): string {
     case 'copilot-chat':
     case 'm365-copilot-chat-graph':
     case 'copilot-chat-api':
-      return 'Microsoft 365 Copilot Chat';
+      return 'Microsoft 365 Copilot Chat (baseline)';
+    case 'm365-agent':
+    case 'wiqd':
+    case 'wiqd-agent':
+    case 'work-iq-agent':
+      return 'M365 Declarative Agent (Work IQ / Evaluations CLI)';
+    case 'm365-eval-import':
+      return 'M365 Copilot Evaluations CLI (imported)';
     case 'simulated':
     case 'mock':
       return 'Simulated tenant';

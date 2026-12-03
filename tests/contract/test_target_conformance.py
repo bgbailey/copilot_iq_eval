@@ -63,12 +63,24 @@ def test_no_trace_uses_without_engine_evidence_gates_in_both_backends(tmp_path: 
 
 def test_targets_registry_and_cli_listing(capsys, tmp_path: Path) -> None:
     registered = {t["name"]: t for t in list_targets()}
-    for expected in ("copilot-chat", "transcript-import", "mcp-agent", "fabric-data-agent"):
+    for expected in (
+        "copilot-chat",
+        "transcript-import",
+        "mcp-agent",
+        "fabric-data-agent",
+        "m365-agent",
+        "m365-eval-import",
+    ):
         assert expected in registered
 
     assert registered["mcp-agent"]["supports_engine_trace"] is True
+    assert registered["m365-agent"]["supports_engine_trace"] is True
+    assert registered["m365-eval-import"]["supports_engine_trace"] is True
     assert registered["transcript-import"]["supports_engine_trace"] is False
     assert registered["fabric-data-agent"]["experimental"] is True
+    chat_desc = registered["copilot-chat"]["description"].lower()
+    assert "baseline" in chat_desc
+    assert "declarative" in chat_desc
 
     env_file = tmp_path / ".env"
     env_file.write_text("", encoding="utf-8")
@@ -79,6 +91,53 @@ def test_targets_registry_and_cli_listing(capsys, tmp_path: Path) -> None:
     assert "transcript-import" in captured
     assert "mcp-agent" in captured
     assert "fabric-data-agent" in captured
+    assert "m365-agent" in captured
+    assert "m365-eval-import" in captured
+
+
+def test_m365_agent_mock_one_prompt_per_call_conformance(tmp_path: Path) -> None:
+    env_file = tmp_path / ".env"
+    env_file.write_text(f"OUTPUT_DIR={tmp_path}\n", encoding="utf-8")
+    rc = main(
+        [
+            "--env",
+            str(env_file),
+            "run",
+            "--mock",
+            "--target",
+            "m365-agent",
+            "--repeats",
+            "2",
+            "--one-prompt-per-call",
+            "--profile",
+            "tuned",
+            "--golden",
+            str(SMOKE_YAML),
+            "--no-publish",
+            "--run-id",
+            "run-m365-agent-conformance",
+        ]
+    )
+    assert rc == 0
+
+    sink = JsonlSink(tmp_path / "run-m365-agent-conformance")
+    run_rows = sink.read("EvalRun")
+    assert len(run_rows) == 1
+    assert run_rows[0]["Target"] == "m365-agent"
+    assert run_rows[0]["K"] == 2
+
+    questions = load_golden(SMOKE_YAML)
+    asks = sink.read("EvalAsk")
+    results = sink.read("EvalResult")
+    scores = sink.read("EvalScore")
+    queries = sink.read("FabricIqQuery")
+
+    assert len(asks) == len(questions) * 2
+    assert len(results) == len(questions) * 2
+    assert all(r["Verdict"] == "PASS" for r in results)
+    assert all(r["CorrelationConfidence"] != "low" for r in results if r["TraceStatus"] == "observed")
+    assert any(s["Backend"] == "m365-copilot-eval" for s in scores)
+    assert len(queries) > 0
 
 
 def test_mcp_agent_and_data_agent_targets_conformance(tmp_path: Path) -> None:

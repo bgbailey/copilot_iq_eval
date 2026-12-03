@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import importlib.resources
 import json
 import re
 from collections.abc import Mapping, Sequence
@@ -11,9 +12,11 @@ from typing import Any
 
 import yaml
 
+from . import scorers
 from .chat import parse_json_block
 from .foundry import foundry_row
 from .golden import GoldenQuestion, load_golden
+from .personas import PersonaSpec, load_personas, normalize_persona_name
 from .scorers import split_list
 from .sinks import JsonlSink
 from .trace import (
@@ -23,6 +26,25 @@ from .trace import (
     compute_routing_evidence,
     extract_artifact_ids,
 )
+
+M365_EVAL_SCHEMA_VERSION = "1.11.0"
+M365_EVAL_SCHEMA_URL = (
+    "https://raw.githubusercontent.com/microsoft/m365-copilot-eval/refs/heads/main/schema/v1/eval-document.schema.json"
+)
+
+_M365_AGENT_ERROR_CODES = frozenset(
+    {
+        "agentRequestFailed",
+        "agentAuthenticationError",
+        "agentRateLimited",
+        "agentTimeout",
+        "agentResponseUnparseable",
+        "toolCallNotAllowed",
+        "turnSkipped",
+    }
+)
+_M365_EVALUATOR_ERROR_CODES = frozenset({"evaluatorsFailed", "evaluationCrashed"})
+_M365_RUN_FILENAME_RE = re.compile(r"^(?P<persona>.+)-run(?P<attempt>\d+)\.json$", re.IGNORECASE)
 
 _ESCAPED_PIPE_TOKEN = "\x00PIPE\x00"
 _MD_LINK_RE = re.compile(r"^\[([^\]]+)\]\(([^)]+)\)$")
@@ -641,34 +663,724 @@ def export_foundry_jsonl(run_dir: str | Path, out_path: str | Path) -> Path:
     return dst
 
 
-def export_m365_copilot_eval(golden_path: str | Path, out_path: str | Path) -> Path:
-    """Export a golden set into a cleanroom Microsoft 365 Copilot Evaluations CLI v2 JSON document."""
-    questions = load_golden(Path(golden_path))
+def bundle_m365_custom_evaluator(evaluator_dir: str | Path) -> Path:
+    """Copy the self-contained cfeval_deterministic custom evaluator and stdlib scorers bundle."""
+    target_dir = Path(evaluator_dir) / "cfeval_deterministic"
+    target_dir.mkdir(parents=True, exist_ok=True)
+
+    try:
+        eval_bytes = (
+            importlib.resources.files("cfeval")
+            .joinpath("resources/m365_copilot_eval/cfeval_deterministic.py")
+            .read_bytes()
+        )
+    except Exception:
+        fallback = Path(__file__).resolve().parent / "resources" / "m365_copilot_eval" / "cfeval_deterministic.py"
+        eval_bytes = fallback.read_bytes()
+
+    scorers_file = getattr(scorers, "__file__", None)
+    if scorers_file:
+        scorers_bytes = Path(scorers_file).read_bytes()
+    else:
+        scorers_bytes = importlib.resources.files("cfeval").joinpath("scorers.py").read_bytes()
+
+    (target_dir / "cfeval_deterministic.py").write_bytes(eval_bytes)
+    (target_dir / "cfeval_scorers.py").write_bytes(scorers_bytes)
+    return target_dir
+
+
+def _format_expected_response(q: GoldenQuestion) -> str:
+    if q.expected_answer and q.expected_answer.strip():
+        return q.expected_answer.strip()
+    if q.expected_value is None:
+        return ""
+    val = float(q.expected_value)
+    unit = (q.unit or "").strip().lower()
+    cur = (q.currency or "").strip().upper()
+    if unit == "currency" or cur:
+        sym = {"": "$", "USD": "$", "EUR": "\u20ac", "GBP": "\u00a3"}.get(cur, f"{cur} ")
+        return f"{sym}{val:,.0f}" if val.is_integer() else f"{sym}{val:,.2f}"
+    if unit in ("percent", "%"):
+        pct = val * 100.0 if 0.0 < abs(val) < 1.0 else val
+        return f"{pct:g}%"
+    if val.is_integer():
+        return str(int(val))
+    return f"{val:g}"
+
+
+def _m365_eval_item(q: GoldenQuestion, eff_persona: str) -> dict[str, Any]:
+    options: dict[str, Any] = {}
+    if q.expected_value is not None:
+        options["expected_value"] = q.expected_value
+    if q.unit:
+        options["unit"] = q.unit
+    if q.rel_tol is not None:
+        options["rel_tol"] = q.rel_tol
+    if q.abs_tol is not None:
+        options["abs_tol"] = q.abs_tol
+    if q.display_tol is not None:
+        options["display_tol"] = q.display_tol
+    if q.case_type:
+        options["case_type"] = q.case_type
+    if isinstance(q.expect, Mapping) and q.expect:
+        options["expect"] = dict(q.expect)
+    if q.currency:
+        options["expected_currency"] = q.currency
+    if q.expected_artifact:
+        options["expected_artifact"] = q.expected_artifact
+    if q.expected_artifact_id:
+        options["expected_artifact_id"] = q.expected_artifact_id
+    if q.artifact_aliases:
+        options["aliases"] = q.artifact_aliases
+    if q.decoys:
+        options["decoys"] = q.decoys
+
+    tags: list[str] = [f"qid:{q.id}"]
+    if eff_persona:
+        tags.append(f"persona:{eff_persona}")
+    if q.category:
+        tags.append(f"category:{q.category}")
+    if q.case_type:
+        tags.append(f"case_type:{q.case_type}")
+
+    extensions: dict[str, Any] = {
+        "com.cfeval": {
+            "question_id": q.id,
+            "category": q.category,
+            "persona": eff_persona,
+            "case_type": q.case_type or "scalar",
+            "expected_model": q.expected_model,
+        }
+    }
+
+    item: dict[str, Any] = {"prompt": q.question}
+    expected_resp = _format_expected_response(q)
+    if expected_resp:
+        item["expected_response"] = expected_resp
+    item["evaluators"] = {
+        "cfeval_deterministic": {
+            "threshold": 1,
+            "options": options,
+        }
+    }
+    item["tags"] = tags
+    item["extensions"] = extensions
+    return item
+
+
+def write_m365_copilot_eval_document(
+    questions: Sequence[GoldenQuestion],
+    out_path: str | Path,
+    *,
+    golden_name: str = "",
+    persona: str = "all",
+) -> Path:
+    """Write a strict schema-v1 (1.11.0) Microsoft 365 Copilot Evaluations CLI JSON document."""
+    persona_label = normalize_persona_name(persona) if persona and persona.lower() != "all" else "all"
+    stem = Path(golden_name).stem if golden_name else Path(out_path).stem
+    doc_name = f"cfeval-{stem}" if persona_label == "all" else f"cfeval-{stem}-{persona_label}"
+    items: list[dict[str, Any]] = []
+    for q in questions:
+        eff_persona = (
+            persona_label if persona_label != "all" else (normalize_persona_name(getattr(q, "persona", "") or "") or "")
+        )
+        items.append(_m365_eval_item(q, eff_persona))
+
     doc: dict[str, Any] = {
-        "schemaVersion": "2.0",
-        "default_evaluators": ["Relevance", "Groundedness", "Citations"],
-        "items": [
-            {
-                "id": q.id,
-                "prompt": q.question,
-                "expected_response": q.expected_answer
-                or (str(q.expected_value) if q.expected_value is not None else ""),
-                "metadata": {
-                    "category": q.category,
-                    "expected_artifact": q.expected_artifact,
-                    "expected_model": q.expected_model,
-                    "case_type": q.case_type,
-                },
-            }
-            for q in questions
-        ],
+        "$schema": M365_EVAL_SCHEMA_URL,
+        "schemaVersion": M365_EVAL_SCHEMA_VERSION,
+        "metadata": {
+            "name": doc_name,
+            "description": f"cfeval golden set export ({golden_name or stem}, persona: {persona_label})",
+            "extensions": {
+                "com.cfeval": {
+                    "golden_set": golden_name or Path(out_path).name,
+                    "persona": persona_label,
+                }
+            },
+        },
+        "default_evaluators": {
+            "Citations": {},
+        },
+        "items": items,
     }
     dst = Path(out_path)
     dst.parent.mkdir(parents=True, exist_ok=True)
-    dst.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    dst.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
     return dst
 
 
-def load_m365_copilot_eval_results(path: str | Path) -> list[dict[str, Any]]:
-    """Load saved results from @microsoft/m365-copilot-eval into normalized transcript records."""
-    return load_transcript_records(path)
+def export_m365_copilot_eval(
+    golden_path: str | Path,
+    out_path: str | Path,
+    *,
+    persona: str | None = None,
+    split_personas: bool = False,
+    personas_config: str | Path | None = None,
+    evaluator_dir: str | Path | None = None,
+) -> Path | list[Path]:
+    """Export a golden set into schema-v1 (1.11.0) Microsoft 365 Copilot Evaluations CLI dataset(s)."""
+    src = Path(golden_path)
+    dst = Path(out_path)
+    questions = load_golden(src)
+
+    if persona is not None and persona.strip():
+        target_p = normalize_persona_name(persona)
+        filtered = [q for q in questions if (normalize_persona_name(q.persona) or "default") == target_p]
+        if not filtered:
+            raise ValueError(f"No questions matched persona {target_p!r} in {src}")
+        target_file = dst / f"evals.{target_p}.json" if dst.is_dir() else dst
+        written_single = write_m365_copilot_eval_document(
+            filtered,
+            target_file,
+            golden_name=src.name,
+            persona=target_p,
+        )
+        if evaluator_dir is not None:
+            bundle_m365_custom_evaluator(evaluator_dir)
+        return written_single
+
+    should_split = split_personas or (persona is None and (dst.is_dir() or dst.suffix.lower() != ".json"))
+    if should_split:
+        grouped: dict[str, list[GoldenQuestion]] = {}
+        for q in questions:
+            p_key = normalize_persona_name(q.persona) or "default"
+            grouped.setdefault(p_key, []).append(q)
+
+        known_order: list[str] = []
+        try:
+            loaded_personas: Mapping[str, PersonaSpec] = load_personas(personas_config)
+            known_order = list(loaded_personas.keys())
+        except FileNotFoundError:
+            if personas_config is not None:
+                raise
+            known_order = []
+
+        ordered_personas = [p for p in known_order if p in grouped]
+        extras = sorted(p for p in grouped if p not in ordered_personas)
+        ordered_personas.extend(extras)
+
+        written_paths: list[Path] = []
+        is_json_file_target = dst.suffix.lower() == ".json" and not dst.is_dir()
+        for p_key in ordered_personas:
+            p_questions = grouped[p_key]
+            if not p_questions:
+                continue
+            if is_json_file_target:
+                out_file = dst.with_name(f"{dst.stem}.{p_key}.json")
+            else:
+                dst.mkdir(parents=True, exist_ok=True)
+                out_file = dst / f"evals.{p_key}.json"
+            written_paths.append(
+                write_m365_copilot_eval_document(
+                    p_questions,
+                    out_file,
+                    golden_name=src.name,
+                    persona=p_key,
+                )
+            )
+        if evaluator_dir is not None:
+            bundle_m365_custom_evaluator(evaluator_dir)
+        return written_paths
+
+    written = write_m365_copilot_eval_document(
+        questions,
+        dst,
+        golden_name=src.name,
+        persona="all",
+    )
+    if evaluator_dir is not None:
+        bundle_m365_custom_evaluator(evaluator_dir)
+    return written
+
+
+def _norm_eval_prompt(text: str) -> str:
+    return " ".join(str(text or "").strip().lower().split())
+
+
+def _extract_m365_retrieval_hits(item: Mapping[str, Any]) -> list[dict[str, Any]]:
+    hits: list[dict[str, Any]] = []
+    raw_diag = item.get("diagnostics")
+    diagnostics: Mapping[str, Any] = raw_diag if isinstance(raw_diag, Mapping) else {}
+
+    def _collect(raw_list: Any) -> None:
+        if not isinstance(raw_list, Sequence) or isinstance(raw_list, (str, bytes)):
+            return
+        for entry in raw_list:
+            if isinstance(entry, Mapping):
+                hits.append(dict(entry))
+            elif entry is not None and str(entry).strip():
+                hits.append({"text": str(entry).strip()})
+
+    raw_execs = diagnostics.get("retrieval_executions") or diagnostics.get("retrievalExecutions")
+    if isinstance(raw_execs, Sequence) and not isinstance(raw_execs, (str, bytes)):
+        for ex in raw_execs:
+            if isinstance(ex, Mapping):
+                _collect(ex.get("retrievalHits") or ex.get("retrieval_hits") or ex.get("hits"))
+
+    _collect(diagnostics.get("retrievalHits") or diagnostics.get("retrieval_hits"))
+    _collect(item.get("retrieval_results") or item.get("retrievalHits") or item.get("retrieval_hits"))
+    return hits
+
+
+def _extract_m365_citations(item: Mapping[str, Any], scores: Mapping[str, Any]) -> list[dict[str, Any]]:
+    collected: list[dict[str, Any]] = []
+    if item.get("citations") is not None:
+        collected.extend(_parse_citation_item(item.get("citations")))
+
+    for key, val in scores.items():
+        if str(key).strip().lower() == "citations" and isinstance(val, Mapping):
+            if val.get("citations") is not None:
+                collected.extend(_parse_citation_item(val.get("citations")))
+
+    deduped: list[dict[str, Any]] = []
+    seen: set[tuple[str, str]] = set()
+    for c in collected:
+        k = (str(c.get("name") or "").strip().lower(), str(c.get("url") or "").strip().lower())
+        if k in seen:
+            continue
+        seen.add(k)
+        deduped.append(c)
+    return deduped
+
+
+def _normalize_scope_persona(raw: Any) -> str:
+    cleaned = str(raw or "").strip()
+    if not cleaned or cleaned.lower() == "all":
+        return ""
+    return normalize_persona_name(cleaned)
+
+
+def _resolve_m365_question_id(
+    item: Mapping[str, Any],
+    cfeval_ext: Mapping[str, Any],
+    tags: Sequence[str],
+    prompt: str,
+    item_persona: str,
+    questions: Sequence[GoldenQuestion] | None,
+) -> tuple[str, bool]:
+    """Resolve question ID and report whether the item carried an explicit case ID.
+
+    Normalized prompt fallback is ONLY used when no explicit case ID is present.
+    """
+    ext_qid = str(cfeval_ext.get("question_id") or cfeval_ext.get("case_id") or "").strip()
+    if ext_qid:
+        return ext_qid, True
+
+    test_id = str(item.get("testId") or "").strip()
+    if test_id:
+        return test_id, True
+
+    for prefix in ("qid:", "case:"):
+        for tag in tags:
+            if tag.lower().startswith(prefix):
+                val = tag[len(prefix) :].strip()
+                if val:
+                    return val, True
+
+    direct_id = str(_first_present(item, "id", "question_id", "QuestionId") or "").strip()
+    if direct_id:
+        return direct_id, True
+
+    if questions and prompt.strip():
+        norm_p = _norm_eval_prompt(prompt)
+        scoped = [q for q in questions if normalize_persona_name(q.persona) == item_persona] if item_persona else []
+        candidates = scoped if scoped else list(questions)
+        matches: list[GoldenQuestion] = [q for q in candidates if _norm_eval_prompt(q.question) == norm_p]
+        if not matches and scoped:
+            unscoped = [q for q in questions if not normalize_persona_name(q.persona)]
+            matches = [q for q in unscoped if _norm_eval_prompt(q.question) == norm_p]
+        distinct_ids = list(dict.fromkeys(q.id for q in matches if q.id))
+        if len(distinct_ids) > 1:
+            raise ValueError(
+                f"Ambiguous prompt match in M365 Copilot eval results for persona {item_persona!r}: "
+                f"{prompt!r} matches multiple question IDs {distinct_ids}"
+            )
+        if len(distinct_ids) == 1:
+            return distinct_ids[0], False
+    return "", False
+
+
+def _http_status_for_m365_error(err_code: str) -> int:
+    return {
+        "agentRateLimited": 429,
+        "agentAuthenticationError": 401,
+        "agentTimeout": 504,
+        "toolCallNotAllowed": 403,
+    }.get(err_code, 502)
+
+
+def _expand_m365_turns(raw_items: Sequence[Any]) -> list[tuple[dict[str, Any], bool]]:
+    expanded: list[tuple[dict[str, Any], bool]] = []
+    for raw_item in raw_items:
+        if not isinstance(raw_item, Mapping):
+            continue
+        turns = raw_item.get("turns")
+        if isinstance(turns, Sequence) and not isinstance(turns, (str, bytes)) and len(turns) > 0:
+            parent_base = {k: v for k, v in raw_item.items() if k != "turns"}
+            multi = len(turns) > 1
+            for turn_idx, raw_turn in enumerate(turns):
+                if not isinstance(raw_turn, Mapping):
+                    continue
+                merged: dict[str, Any] = dict(parent_base)
+                merged.update(raw_turn)
+                if "extensions" in parent_base and "extensions" in raw_turn:
+                    p_ext = parent_base["extensions"] if isinstance(parent_base["extensions"], Mapping) else {}
+                    t_ext = raw_turn["extensions"] if isinstance(raw_turn["extensions"], Mapping) else {}
+                    comb_ext: dict[str, Any] = dict(p_ext)
+                    for ek, ev in t_ext.items():
+                        if isinstance(ev, Mapping) and isinstance(comb_ext.get(ek), Mapping):
+                            sub = dict(comb_ext[ek])
+                            sub.update(ev)
+                            comb_ext[ek] = sub
+                        else:
+                            comb_ext[ek] = ev
+                    merged["extensions"] = comb_ext
+                if multi and turn_idx > 0:
+                    has_own_id = bool(
+                        raw_turn.get("testId")
+                        or raw_turn.get("id")
+                        or raw_turn.get("question_id")
+                        or (
+                            isinstance(raw_turn.get("extensions"), Mapping)
+                            and isinstance(raw_turn["extensions"].get("com.cfeval"), Mapping)
+                            and (
+                                raw_turn["extensions"]["com.cfeval"].get("question_id")
+                                or raw_turn["extensions"]["com.cfeval"].get("case_id")
+                            )
+                        )
+                    )
+                    if not has_own_id:
+                        for id_key in ("id", "testId", "question_id", "QuestionId"):
+                            merged.pop(id_key, None)
+                        if isinstance(merged.get("extensions"), Mapping) and isinstance(
+                            merged["extensions"].get("com.cfeval"), Mapping
+                        ):
+                            c_ext = dict(merged["extensions"]["com.cfeval"])
+                            c_ext.pop("question_id", None)
+                            c_ext.pop("case_id", None)
+                            merged["extensions"] = {**merged["extensions"], "com.cfeval": c_ext}
+                expanded.append((merged, True))
+        else:
+            expanded.append((dict(raw_item), False))
+    return expanded
+
+
+def _load_single_m365_eval_file(
+    src: Path,
+    *,
+    persona: str | None = None,
+    attempt: int | None = None,
+    window_start: str | None = None,
+    window_end: str | None = None,
+    questions: Sequence[GoldenQuestion] | None = None,
+    timing_granularity: str | None = None,
+) -> list[dict[str, Any]]:
+    raw_text = src.read_text(encoding="utf-8-sig")
+    if src.suffix.lower() in (".jsonl", ".ndjson"):
+        raw_items: list[Any] = [json.loads(line) for line in raw_text.splitlines() if line.strip()]
+        metadata: Mapping[str, Any] = {}
+    else:
+        payload = json.loads(raw_text)
+        if isinstance(payload, list):
+            raw_items = payload
+            metadata = {}
+        elif isinstance(payload, Mapping):
+            meta_val = payload.get("metadata")
+            metadata = meta_val if isinstance(meta_val, Mapping) else {}
+            found_items = (
+                payload.get("items")
+                if isinstance(payload.get("items"), list)
+                else payload.get("results")
+                if isinstance(payload.get("results"), list)
+                else payload.get("records")
+                if isinstance(payload.get("records"), list)
+                else None
+            )
+            if found_items is None:
+                raise ValueError(f"{src}: M365 Copilot eval results JSON must contain 'items' or 'results'")
+            raw_items = list(found_items)
+        else:
+            raise ValueError(f"{src}: expected JSON object or array")
+
+    fn_match = _M365_RUN_FILENAME_RE.match(src.name)
+    evaluated_at = str(metadata.get("evaluatedAt") or metadata.get("evaluated_at") or "").strip()
+    agent_id = str(metadata.get("agentId") or metadata.get("agent_id") or "").strip()
+    cli_version = str(metadata.get("cliVersion") or metadata.get("cli_version") or "").strip()
+    meta_user = str(metadata.get("account") or metadata.get("user") or "").strip()
+
+    raw_doc_ext = metadata.get("extensions")
+    doc_ext: Mapping[str, Any] = raw_doc_ext if isinstance(raw_doc_ext, Mapping) else {}
+    raw_doc_cfeval = doc_ext.get("com.cfeval")
+    doc_cfeval: Mapping[str, Any] = raw_doc_cfeval if isinstance(raw_doc_cfeval, Mapping) else {}
+    doc_meta_persona = _normalize_scope_persona(doc_cfeval.get("persona"))
+
+    caller_persona = _normalize_scope_persona(persona)
+    filename_persona = _normalize_scope_persona(fn_match.group("persona") if fn_match else "")
+    if caller_persona and filename_persona and caller_persona != filename_persona:
+        raise ValueError(
+            f"Persona mismatch: file/caller expects '{caller_persona}' "
+            f"but item/document metadata declares '{filename_persona}'"
+        )
+    expected_scope_persona = caller_persona or filename_persona
+    if expected_scope_persona and doc_meta_persona and doc_meta_persona != expected_scope_persona:
+        raise ValueError(
+            f"Persona mismatch: file/caller expects '{expected_scope_persona}' "
+            f"but item/document metadata declares '{doc_meta_persona}'"
+        )
+
+    doc_persona = expected_scope_persona or doc_meta_persona
+    eff_attempt = int(attempt) if attempt is not None else (int(fn_match.group("attempt")) if fn_match else 1)
+
+    expanded = _expand_m365_turns(raw_items)
+    total_items = len(expanded)
+    records: list[dict[str, Any]] = []
+
+    for item, _from_turns in expanded:
+        raw_item_ext = item.get("extensions")
+        item_ext: Mapping[str, Any] = raw_item_ext if isinstance(raw_item_ext, Mapping) else {}
+        raw_cfeval_ext = item_ext.get("com.cfeval")
+        cfeval_ext: Mapping[str, Any] = raw_cfeval_ext if isinstance(raw_cfeval_ext, Mapping) else {}
+        raw_tags = item.get("tags")
+        tags = (
+            [str(t).strip() for t in raw_tags if str(t).strip()]
+            if isinstance(raw_tags, Sequence) and not isinstance(raw_tags, (str, bytes))
+            else []
+        )
+
+        declared_item_personas: list[str] = []
+        ext_persona = _normalize_scope_persona(cfeval_ext.get("persona"))
+        if ext_persona:
+            declared_item_personas.append(ext_persona)
+        for tag in tags:
+            if tag.lower().startswith("persona:"):
+                tp = _normalize_scope_persona(tag[len("persona:") :])
+                if tp:
+                    declared_item_personas.append(tp)
+        direct_item_persona = _normalize_scope_persona(item.get("persona"))
+        if direct_item_persona:
+            declared_item_personas.append(direct_item_persona)
+
+        for actual_persona in declared_item_personas:
+            if expected_scope_persona and actual_persona != expected_scope_persona:
+                raise ValueError(
+                    f"Persona mismatch: file/caller expects '{expected_scope_persona}' "
+                    f"but item/document metadata declares '{actual_persona}'"
+                )
+            if doc_meta_persona and actual_persona != doc_meta_persona:
+                raise ValueError(
+                    f"Persona mismatch: file/caller expects '{doc_meta_persona}' "
+                    f"but item/document metadata declares '{actual_persona}'"
+                )
+        unique_declared = list(dict.fromkeys(declared_item_personas))
+        if len(unique_declared) > 1:
+            raise ValueError(
+                f"Persona mismatch: file/caller expects '{unique_declared[0]}' "
+                f"but item/document metadata declares '{unique_declared[1]}'"
+            )
+
+        item_persona = unique_declared[0] if unique_declared else doc_persona
+
+        prompt = str(_first_present(item, "prompt", "question", "Question", "Prompt", "query") or "").strip()
+        response = str(_first_present(item, "response", "answer", "actual_response", "output", "Answer") or "")
+        qid, has_explicit_qid = _resolve_m365_question_id(item, cfeval_ext, tags, prompt, item_persona, questions)
+
+        cli_status = str(item.get("status") or "").strip()
+        raw_err = item.get("error")
+        err_code = str(raw_err.get("code") or "").strip() if isinstance(raw_err, Mapping) else ""
+        err_msg = (
+            str(raw_err.get("message") or "").strip() if isinstance(raw_err, Mapping) else str(raw_err or "").strip()
+        )
+        cli_error: Any = dict(raw_err) if isinstance(raw_err, Mapping) else (err_msg if err_msg else None)
+
+        acquisition_failed = (err_code in _M365_AGENT_ERROR_CODES) or (
+            cli_status.lower() == "error" and not response.strip() and err_code not in _M365_EVALUATOR_ERROR_CODES
+        )
+        if err_code in _M365_EVALUATOR_ERROR_CODES and response.strip():
+            acquisition_ok = True
+            http_status = 200
+            acquisition_error = ""
+        elif acquisition_failed:
+            acquisition_ok = False
+            http_status = _http_status_for_m365_error(err_code)
+            acquisition_error = (
+                f"{err_code}: {err_msg}"
+                if (err_code and err_msg)
+                else (err_code or err_msg or "M365 agent request failed")
+            )
+        else:
+            acquisition_ok = True
+            http_status = 200
+            acquisition_error = ""
+
+        raw_scores = item.get("scores")
+        external_scores: dict[str, Any] = dict(raw_scores) if isinstance(raw_scores, Mapping) else {}
+        citations = _extract_m365_citations(item, external_scores)
+        retrieval_hits = _extract_m365_retrieval_hits(item)
+
+        item_started = str(_first_present(item, "started_utc", "startedAt", "AskStartUtc") or "").strip()
+        item_ended = str(_first_present(item, "ended_utc", "endedAt", "AskEndUtc") or "").strip()
+        if item_started and item_ended:
+            started_utc = item_started
+            ended_utc = item_ended
+            eff_timing = "per_ask"
+        elif window_start and window_end:
+            started_utc = str(window_start)
+            ended_utc = str(window_end)
+            eff_timing = timing_granularity or ("per_ask" if total_items == 1 else "batch_window")
+        elif evaluated_at:
+            started_utc = evaluated_at
+            ended_utc = evaluated_at
+            eff_timing = timing_granularity or "batch_window"
+        else:
+            started_utc = ""
+            ended_utc = ""
+            eff_timing = timing_granularity or "batch_window"
+
+        raw_item_diag = item.get("diagnostics")
+        diagnostics: Mapping[str, Any] = raw_item_diag if isinstance(raw_item_diag, Mapping) else {}
+        lat_raw = _first_present(item, "latency_ms", "latencyMs", "durationMs", "LatencyMs")
+        if lat_raw is None:
+            lat_raw = _first_present(diagnostics, "latencyMs", "latency_ms", "durationMs")
+        latency_ms: float | None = None
+        if lat_raw is not None and str(lat_raw).strip() != "":
+            try:
+                latency_ms = float(lat_raw)
+            except (TypeError, ValueError):
+                latency_ms = None
+
+        raw_dax = str(_first_present(item, "dax", "Dax", "dax_query") or "").strip()
+        raw_tc = _first_present(item, "tool_calls", "toolCalls", "ToolCalls")
+        dax, tool_calls = _parse_tool_calls(raw_tc, raw_dax)
+
+        raw_model = _first_present(item, "model", "queried_model", "semantic_model", "QueriedModels")
+        if isinstance(raw_model, Sequence) and not isinstance(raw_model, (str, bytes)):
+            model = "; ".join(str(m).strip() for m in raw_model if str(m).strip())
+        else:
+            model = str(raw_model or "").strip()
+
+        why = str(_first_present(item, "why", "why_text", "Why") or "").strip()
+        raw_why_json = _first_present(item, "why_json", "WhyJson")
+        why_json: dict[str, Any] | None = None
+        if isinstance(raw_why_json, Mapping):
+            why_json = dict(raw_why_json)
+        elif isinstance(raw_why_json, str) and raw_why_json.strip():
+            try:
+                parsed_wj = json.loads(raw_why_json.strip())
+                if isinstance(parsed_wj, Mapping):
+                    why_json = dict(parsed_wj)
+            except json.JSONDecodeError:
+                why_json = None
+        if why_json is None and why:
+            parsed_block = parse_json_block(why)
+            if isinstance(parsed_block, Mapping):
+                why_json = dict(parsed_block)
+
+        conv_id = str(
+            _first_present(item, "conversation_id", "conversationId", "ConversationId")
+            or _first_present(diagnostics, "conversationId", "conversation_id")
+            or ""
+        ).strip()
+        user_val = str(_first_present(item, "user", "account", "TestUser") or meta_user or "").strip()
+
+        records.append(
+            {
+                "id": qid,
+                "question_id": qid,
+                "has_explicit_question_id": has_explicit_qid,
+                "question": prompt,
+                "answer": response,
+                "citations": citations,
+                "retrieval_hits": retrieval_hits,
+                "external_scores": external_scores,
+                "cli_status": cli_status,
+                "cli_error": cli_error,
+                "acquisition_ok": acquisition_ok,
+                "http_status": http_status,
+                "error": acquisition_error,
+                "persona": item_persona,
+                "attempt": eff_attempt,
+                "timing_granularity": eff_timing,
+                "agent_id": str(item.get("agentId") or agent_id or ""),
+                "cli_version": str(item.get("cliVersion") or cli_version or ""),
+                "started_utc": started_utc,
+                "ended_utc": ended_utc,
+                "tool_calls": tool_calls,
+                "dax": dax,
+                "model": model,
+                "latency_ms": latency_ms,
+                "why": why,
+                "why_json": why_json,
+                "conversation_id": conv_id,
+                "user": user_val,
+            }
+        )
+
+    return records
+
+
+def load_m365_copilot_eval_results(
+    path: str | Path,
+    *,
+    persona: str | None = None,
+    attempt: int | None = None,
+    window_start: str | None = None,
+    window_end: str | None = None,
+    questions: Sequence[GoldenQuestion] | None = None,
+    timing_granularity: str | None = None,
+) -> list[dict[str, Any]]:
+    """Load saved results file or <persona>-run<k>.json folder from @microsoft/m365-copilot-eval."""
+    src = Path(path)
+    if not src.exists():
+        raise FileNotFoundError(f"M365 Copilot eval results path not found: {src}")
+
+    records: list[dict[str, Any]] = []
+    if src.is_dir():
+        matched: list[tuple[str, int, Path]] = []
+        for entry in src.iterdir():
+            if not entry.is_file():
+                continue
+            m = _M365_RUN_FILENAME_RE.match(entry.name)
+            if m:
+                matched.append((normalize_persona_name(m.group("persona")), int(m.group("attempt")), entry))
+        matched.sort(key=lambda item: (item[0], item[1], item[2].name))
+        if persona is not None and persona.strip():
+            target_dir_persona = normalize_persona_name(persona)
+            matched = [item for item in matched if item[0] == target_dir_persona]
+        if not matched:
+            raise ValueError(f"No matching '<persona>-run<attempt>.json' files found in directory: {src}")
+        for file_persona, file_attempt, file_path in matched:
+            records.extend(
+                _load_single_m365_eval_file(
+                    file_path,
+                    persona=file_persona,
+                    attempt=attempt if attempt is not None else file_attempt,
+                    window_start=window_start,
+                    window_end=window_end,
+                    questions=questions,
+                    timing_granularity=timing_granularity,
+                )
+            )
+    else:
+        records = _load_single_m365_eval_file(
+            src,
+            persona=persona,
+            attempt=attempt,
+            window_start=window_start,
+            window_end=window_end,
+            questions=questions,
+            timing_granularity=timing_granularity,
+        )
+
+    seen_keys: set[tuple[str, str, int]] = set()
+    for rec in records:
+        ident = str(rec.get("question_id") or "").strip() or _norm_eval_prompt(str(rec.get("question") or ""))
+        key = (str(rec.get("persona") or ""), ident, int(rec.get("attempt") or 1))
+        if key in seen_keys:
+            raise ValueError(
+                f"Duplicate/conflicting M365 Copilot eval result for persona={key[0]!r}, "
+                f"question={key[1]!r}, attempt={key[2]}"
+            )
+        seen_keys.add(key)
+
+    return records

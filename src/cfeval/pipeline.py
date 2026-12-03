@@ -14,7 +14,8 @@ import inspect
 import json
 import math
 import random
-from collections.abc import Callable, Sequence
+from collections import Counter
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -27,6 +28,7 @@ from .foundry import EVALUATOR_NAMES as FOUNDRY_EVALUATOR_NAMES
 from .foundry import foundry_row
 from .golden import GoldenQuestion
 from .judge import judge_prompt_hash
+from .personas import normalize_persona_name
 from .schema import SCHEMA_VERSION
 from .scorers import POWERBI_KINDS, citation_artifacts, load_gate_policy
 from .scoring import GATE_CHECKS, deterministic_checks, result_row, score_rows, trace_stats
@@ -42,6 +44,7 @@ from .trace import (
     compute_routing_evidence,
     correlate,
     extract_artifact_ids,
+    is_noise_dax,
     query_key,
     settle_queries,
     wait_for_ingestion,
@@ -147,6 +150,9 @@ def _normalize_turn_response(res: Any) -> dict[str, Any]:
     else:
         ok = not error and (http_status == 0 or 200 <= http_status < 300)
 
+    raw_ext_scores = getattr(res, "external_scores", None)
+    external_scores = dict(raw_ext_scores) if isinstance(raw_ext_scores, Mapping) and raw_ext_scores else None
+
     return {
         "ok": ok,
         "answer_text": answer_text,
@@ -163,6 +169,7 @@ def _normalize_turn_response(res: Any) -> dict[str, Any]:
         "error": error,
         "tool_calls": list(getattr(res, "tool_calls", None) or []),
         "routing_evidence": str(getattr(res, "routing_evidence", "") or ""),
+        "external_scores": external_scores,
     }
 
 
@@ -234,6 +241,7 @@ def ask_row(
         "AttributionCount": len(attributions or []),
         "Target": target or "copilot-chat",
         "Persona": eff_persona,
+        "ExternalScores": norm.get("external_scores"),
     }
 
 
@@ -392,6 +400,16 @@ class EvalHarness:
         self.persona = persona or ""
 
         all_questions = list(questions)
+        if self.target_name in ("m365-agent", "m365-eval-import") and self.persona:
+            wanted_persona = normalize_persona_name(self.persona)
+            filtered_questions = [
+                q
+                for q in all_questions
+                if (normalize_persona_name(getattr(q, "persona", "") or "") or "default") == wanted_persona
+            ]
+            if not filtered_questions:
+                raise ValueError(f"Persona filter {self.persona!r} matched 0 questions in the golden set")
+            all_questions = filtered_questions
         sharded = [q for idx, q in enumerate(all_questions) if idx % shard_total == shard_idx]
         if self.max_questions is not None:
             sharded = sharded[: self.max_questions]
@@ -445,6 +463,7 @@ class EvalHarness:
         self.log = log
         self.started: datetime | None = None
         self._tool_traces: dict[str, dict[str, Any]] = {}
+        self._timing_granularity: dict[str, str] = {}
 
     def _effective_policy_surface(self) -> str:
         if self.surface in ("work-iq", "work_iq"):
@@ -496,8 +515,12 @@ class EvalHarness:
         if self.chat is None:
             raise ValueError("EvalHarness requires a chat client or target to collect answers")
         ask_fn = self.chat.ask
+        sig: inspect.Signature | None = None
         try:
             sig = inspect.signature(ask_fn)
+        except (TypeError, ValueError):
+            sig = None
+        if sig is not None:
             params = sig.parameters
             has_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
             kwargs: dict[str, Any] = {}
@@ -511,13 +534,19 @@ class EvalHarness:
                 return ask_fn(q.question, self.explain_mode)
             if kwargs:
                 return ask_fn(q.question, **kwargs)
-        except (TypeError, ValueError):
-            pass
         return ask_fn(q.question, self.explain_mode)
 
     # ---- pipeline ---------------------------------------------------------------------------------
     def run(self) -> RunOutcome:
         self.started = self.clock.now()
+        if self.resume and (self.folder / "run.json").exists():
+            try:
+                prev_manifest = json.loads((self.folder / "run.json").read_text(encoding="utf-8"))
+                if isinstance(prev_manifest, dict) and isinstance(prev_manifest.get("timing_granularity"), dict):
+                    for k_aid, v_gran in prev_manifest["timing_granularity"].items():
+                        self._timing_granularity.setdefault(str(k_aid), str(v_gran))
+            except ValueError:
+                pass
         self._write_manifest()
         existing_qids: set[str] = set()
         if self.resume and (self.folder / "EvalQuestion.jsonl").exists():
@@ -538,6 +567,7 @@ class EvalHarness:
         manifest_path = self.folder / "run.json"
         manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.exists() else {}
         self.started = parse_iso(manifest.get("started_utc")) or self.clock.now()
+        self._timing_granularity = dict(manifest.get("timing_granularity") or {})
         loaded_questions, asks = load_run(self.folder)
         if loaded_questions:
             self.questions = loaded_questions
@@ -565,6 +595,34 @@ class EvalHarness:
                     prev["AskEndUtc"] = parse_iso(prev.get("AskEndUtc"))
                     key = (str(prev.get("QuestionId") or ""), int(prev.get("Attempt") or 1))
                     existing_ok[key] = prev
+
+        if self.target is not None and callable(getattr(self.target, "collect_batch", None)):
+            collect_fn = self.target.collect_batch
+            collect_kwargs: dict[str, Any] = {
+                "run_id": self.run_id,
+                "run_folder": self.folder,
+                "questions": self.questions,
+                "repeats": self.repeats,
+                "explain_mode": self.explain_mode,
+                "resume_existing": existing_ok,
+                "max_wall_seconds": self.max_wall_seconds,
+                "clock": self.clock,
+                "telemetry": self.telemetry,
+                "sink": self.sink,
+                "log": self.log,
+                "persona_filter": self.persona,
+            }
+            try:
+                sig = inspect.signature(collect_fn)
+                params = sig.parameters
+                if "resume" in params or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()):
+                    collect_kwargs["resume"] = self.resume
+            except (TypeError, ValueError):
+                pass
+            batch_asks = collect_fn(**collect_kwargs)
+            self._timing_granularity.update(getattr(self.target, "last_timing_granularity", {}) or {})
+            self._write_manifest()
+            return list(batch_asks)
 
         collect_t0 = self.clock.monotonic()
         n = 0
@@ -702,7 +760,26 @@ class EvalHarness:
             return traces, tool_rows
 
         pad = timedelta(seconds=PAD_SECONDS)
-        windows = [AskWindow(a["AskId"], parse_iso(a["AskStartUtc"]), parse_iso(a["AskEndUtc"])) for a in asks]
+        user_groups: dict[str, list[tuple[dict[str, Any], AskWindow]]] = {}
+        windows: list[AskWindow] = []
+        test_user_cf = (self.test_user or "").strip().casefold()
+        for a in asks:
+            a_start = parse_iso(a.get("AskStartUtc"))
+            a_end = parse_iso(a.get("AskEndUtc")) or a_start
+            if a_start is None or a_end is None:
+                continue
+            w = AskWindow(a["AskId"], a_start, a_end)
+            windows.append(w)
+            ask_user = str(a.get("TestUser") or "").strip()
+            if ask_user and ask_user.casefold() != test_user_cf:
+                user_key = ask_user
+            else:
+                user_key = self.trace_user or ask_user
+            user_groups.setdefault(user_key, []).append((a, w))
+
+        if not windows:
+            return traces, tool_rows
+
         first, last = min(w.start for w in windows), max(w.end for w in windows)
         deadline = self.clock.monotonic() + self.trace_wait_seconds
         marker = None
@@ -715,6 +792,7 @@ class EvalHarness:
                 self.log("DAX watermark query failed (%s); falling back to the newest logged event." % exc)
                 marker = None
         queries: list[FabricQuery] = []
+        queries_by_user: dict[str, dict[tuple[Any, ...], FabricQuery]] = {u: {} for u in user_groups}
         caught: str | None = None
         settled = False
         capture_error = False
@@ -724,13 +802,26 @@ class EvalHarness:
         def fetch() -> list[FabricQuery]:
             nonlocal queries
             with self.telemetry.stage("trace.fetch") as info:
-                try:
-                    found = mon.fetch(self.trace_user, first - pad, last + pad)
-                except TraceCollectionError as exc:
-                    exc.queries = list({query_key(q): q for q in queries + list(exc.queries)}.values())
-                    raise
-                queries = list({query_key(q): q for q in queries + found}.values())
-                info["queries"] = len(found)
+                total_found = 0
+                for u_key, pairs in user_groups.items():
+                    u_first = min(w.start for _, w in pairs)
+                    u_last = max(w.end for _, w in pairs)
+                    try:
+                        found_u = mon.fetch(u_key, u_first - pad, u_last + pad)
+                    except TraceCollectionError as exc:
+                        for fq in exc.queries:
+                            queries_by_user[u_key][query_key(fq)] = fq
+                        merged_all = {
+                            query_key(fq): fq for bucket in queries_by_user.values() for fq in bucket.values()
+                        }
+                        exc.queries = list(merged_all.values())
+                        raise
+                    total_found += len(found_u)
+                    for fq in found_u:
+                        queries_by_user[u_key][query_key(fq)] = fq
+                merged = {query_key(fq): fq for bucket in queries_by_user.values() for fq in bucket.values()}
+                queries = list(merged.values())
+                info["queries"] = total_found
                 return queries
 
         try:
@@ -765,60 +856,175 @@ class EvalHarness:
             self.log("DAX capture failed: %s" % exc)
             queries = list(getattr(exc, "queries", queries))
             capture_error = True
-        queries = list({query_key(q): q for q in queries}.values())
-        by_ask = correlate(windows, queries, PAD_SECONDS, PAD_SECONDS)
+
+        preset_ev = str(getattr(self.monitoring, "routing_evidence_preset", "") or "")
         rows: list[dict[str, Any]] = []
-        for a, w in zip(asks, windows, strict=False):
-            found = by_ask.get(a["AskId"], [])
-            status = "error" if capture_error else "observed" if settled and found else "pending"
-            arts = a.get("Artifacts") or []
-            cited = citation_artifacts(arts)
-            art_ids = extract_artifact_ids(arts)
-            corr_conf = compute_correlation_confidence(
-                status,
-                found,
-                ask_window=w,
-                all_windows=windows,
-                artifact_ids=art_ids,
-                user_upn=self.trace_user,
-                pad_before_s=PAD_SECONDS,
-                pad_after_s=PAD_SECONDS,
-            )
-            preset_ev = str(getattr(self.monitoring, "routing_evidence_preset", "") or "")
-            routing_ev = (
-                "tool_call"
-                if ((is_mcp or preset_ev == "tool_call") and found and status == "observed")
-                else compute_routing_evidence(status, found, cited)
-            )
-            traces[a["AskId"]] = {
-                "status": status,
-                "queries": found,
-                "stats": trace_stats(found, w.start),
-                "models": sorted({x.item_name for x in found if x.item_name}),
-                "correlation_confidence": corr_conf,
-                "routing_evidence": routing_ev,
+        recorded_run_level: set[tuple[Any, ...]] = set()
+
+        def _make_query_row(ask_id_val: str, x: FabricQuery, ref_start: datetime) -> dict[str, Any]:
+            return {
+                "RunId": self.run_id,
+                "AskId": ask_id_val,
+                "QueryTimeUtc": x.query_time,
+                "OffsetMs": round((x.query_time - ref_start).total_seconds() * 1000.0, 1),
+                "WorkspaceId": x.workspace_id,
+                "ItemId": x.item_id,
+                "ItemName": x.item_name,
+                "ApplicationName": x.application_name,
+                "OperationName": x.operation_name,
+                "DurationMs": x.duration_ms,
+                "Dax": x.dax,
+                "DaxChars": len(x.dax or ""),
+                "CorrelationId": x.correlation_id,
+                "OperationId": getattr(x, "operation_id", "") or "",
+                "ApplicationContext": getattr(x, "application_context", "") or "",
+                "CpuTimeMs": float(getattr(x, "cpu_time_ms", 0.0) or 0.0),
             }
-            for x in found:
-                rows.append(
-                    {
-                        "RunId": self.run_id,
-                        "AskId": a["AskId"],
-                        "QueryTimeUtc": x.query_time,
-                        "OffsetMs": round((x.query_time - w.start).total_seconds() * 1000.0, 1),
-                        "WorkspaceId": x.workspace_id,
-                        "ItemId": x.item_id,
-                        "ItemName": x.item_name,
-                        "ApplicationName": x.application_name,
-                        "OperationName": x.operation_name,
-                        "DurationMs": x.duration_ms,
-                        "Dax": x.dax,
-                        "DaxChars": len(x.dax or ""),
-                        "CorrelationId": x.correlation_id,
-                        "OperationId": getattr(x, "operation_id", "") or "",
-                        "ApplicationContext": getattr(x, "application_context", "") or "",
-                        "CpuTimeMs": float(getattr(x, "cpu_time_ms", 0.0) or 0.0),
-                    }
+
+        for u_key, pairs in user_groups.items():
+            u_queries = list(queries_by_user.get(u_key, {}).values())
+            if not u_queries and len(user_groups) == 1 and queries:
+                u_queries = list(queries)
+            window_counts = Counter((w.start, w.end) for _, w in pairs)
+            user_all_windows = [w for _, w in pairs]
+            shared_by_aid = {
+                a["AskId"]: (
+                    self._timing_granularity.get(a["AskId"]) == "batch_window" or window_counts[(w.start, w.end)] > 1
                 )
+                for a, w in pairs
+            }
+            shared_spans = list(dict.fromkeys((w.start, w.end) for a, w in pairs if shared_by_aid[a["AskId"]]))
+
+            def _in_any_shared_window(
+                q: FabricQuery,
+                spans: Sequence[tuple[Any, Any]] = shared_spans,
+            ) -> bool:
+                if q.query_time is None or not spans:
+                    return False
+                return any((sw_start - pad) <= q.query_time <= (sw_end + pad) for sw_start, sw_end in spans)
+
+            by_ask = correlate(user_all_windows, u_queries, PAD_SECONDS, PAD_SECONDS)
+
+            for a, w in pairs:
+                aid = a["AskId"]
+                arts = a.get("Artifacts") or []
+                cited = citation_artifacts(arts)
+                art_ids = extract_artifact_ids(arts)
+                is_shared = shared_by_aid[aid]
+                conv_id = str(a.get("ConversationId") or "").strip()
+                direct_ids = {x for x in (aid, conv_id) if x}
+
+                if is_shared:
+                    direct_matches = [
+                        x
+                        for x in u_queries
+                        if not is_noise_dax(x.dax) and x.correlation_id and x.correlation_id in direct_ids
+                    ]
+                    if direct_matches:
+                        status = "error" if capture_error else ("observed" if settled else "pending")
+                        corr_conf = compute_correlation_confidence(
+                            status,
+                            direct_matches,
+                            ask_window=w,
+                            all_windows=user_all_windows,
+                            artifact_ids=art_ids,
+                            user_upn=u_key,
+                            pad_before_s=PAD_SECONDS,
+                            pad_after_s=PAD_SECONDS,
+                        )
+                        routing_ev = (
+                            "tool_call"
+                            if ((is_mcp or preset_ev == "tool_call") and status == "observed")
+                            else compute_routing_evidence(status, direct_matches, cited)
+                        )
+                        traces[aid] = {
+                            "status": status,
+                            "queries": direct_matches,
+                            "stats": trace_stats(direct_matches, w.start),
+                            "models": sorted({x.item_name for x in direct_matches if x.item_name}),
+                            "correlation_confidence": corr_conf,
+                            "routing_evidence": routing_ev,
+                            "shared_window": False,
+                        }
+                        for x in direct_matches:
+                            rows.append(_make_query_row(aid, x, w.start))
+                        continue
+
+                    window_queries = [
+                        x
+                        for x in u_queries
+                        if x.query_time is not None
+                        and not is_noise_dax(x.dax)
+                        and (w.start - pad) <= x.query_time <= (w.end + pad)
+                    ]
+                    status = "error" if capture_error else ("observed" if settled and window_queries else "pending")
+                    traces[aid] = {
+                        "status": status,
+                        "queries": [],
+                        "stats": trace_stats([], w.start),
+                        "models": sorted({x.item_name for x in window_queries if x.item_name}),
+                        "correlation_confidence": "low",
+                        "routing_evidence": compute_routing_evidence("disabled", [], cited),
+                        "shared_window": True,
+                    }
+                    for x in window_queries:
+                        qk = query_key(x)
+                        if qk not in recorded_run_level:
+                            recorded_run_level.add(qk)
+                            rows.append(_make_query_row("", x, w.start))
+                    continue
+
+                found = by_ask.get(aid, [])
+                ambiguous_shared = [
+                    x
+                    for x in found
+                    if _in_any_shared_window(x) and not (x.correlation_id and x.correlation_id in direct_ids)
+                ]
+                status = "error" if capture_error else ("observed" if settled and found else "pending")
+                if ambiguous_shared:
+                    traces[aid] = {
+                        "status": status,
+                        "queries": [],
+                        "stats": trace_stats([], w.start),
+                        "models": sorted({x.item_name for x in found if x.item_name}),
+                        "correlation_confidence": "low",
+                        "routing_evidence": compute_routing_evidence("disabled", [], cited),
+                        "shared_window": True,
+                    }
+                    for x in found:
+                        qk = query_key(x)
+                        if qk not in recorded_run_level:
+                            recorded_run_level.add(qk)
+                            rows.append(_make_query_row("", x, w.start))
+                    continue
+
+                corr_conf = compute_correlation_confidence(
+                    status,
+                    found,
+                    ask_window=w,
+                    all_windows=user_all_windows,
+                    artifact_ids=art_ids,
+                    user_upn=u_key,
+                    pad_before_s=PAD_SECONDS,
+                    pad_after_s=PAD_SECONDS,
+                )
+                routing_ev = (
+                    "tool_call"
+                    if ((is_mcp or preset_ev == "tool_call") and found and status == "observed")
+                    else compute_routing_evidence(status, found, cited)
+                )
+                traces[aid] = {
+                    "status": status,
+                    "queries": found,
+                    "stats": trace_stats(found, w.start),
+                    "models": sorted({x.item_name for x in found if x.item_name}),
+                    "correlation_confidence": corr_conf,
+                    "routing_evidence": routing_ev,
+                    "shared_window": False,
+                }
+                for x in found:
+                    rows.append(_make_query_row(aid, x, w.start))
+
         captured = sum(1 for t in traces.values() if t["queries"])
         self.log(
             "DAX capture: %d queries for %d of %d asks (%s; %s). Time-window correlation is observational."
@@ -865,6 +1071,46 @@ class EvalHarness:
                     info.update(eval_id=foundry_meta.get("eval_id"), foundry_run_id=foundry_meta.get("run_id"))
             scores += s
             results[backend] = r
+
+        now_ext = self.clock.now()
+        for a in asks:
+            ext_scores = a.get("ExternalScores")
+            if not isinstance(ext_scores, Mapping) or not ext_scores:
+                continue
+            for eval_name, raw_entry in ext_scores.items():
+                if isinstance(raw_entry, Mapping):
+                    entry = dict(raw_entry)
+                    raw_sc = entry.get("score")
+                    sc_val: float | None = (
+                        float(raw_sc) if isinstance(raw_sc, (int, float)) and not isinstance(raw_sc, bool) else None
+                    )
+                    outcome = str(entry.get("result") or "").strip().upper()
+                    reason = str(entry.get("reason") or entry.get("error") or "")
+                    details: dict[str, Any] = entry
+                else:
+                    sc_val = (
+                        float(raw_entry)
+                        if isinstance(raw_entry, (int, float)) and not isinstance(raw_entry, bool)
+                        else None
+                    )
+                    outcome = ""
+                    reason = ""
+                    details = {"value": raw_entry}
+                scores.append(
+                    {
+                        "RunId": self.run_id,
+                        "AskId": a["AskId"],
+                        "QuestionId": a["QuestionId"],
+                        "Backend": "m365-copilot-eval",
+                        "Check": str(eval_name),
+                        "Evaluator": str(eval_name),
+                        "Score": sc_val,
+                        "Outcome": outcome,
+                        "Reason": reason,
+                        "Details": details,
+                        "ScoredUtc": now_ext,
+                    }
+                )
         return scores, results, foundry_meta
 
     def _score_foundry(
@@ -1117,6 +1363,7 @@ class EvalHarness:
             "golden_hash": self.golden_hash,
             "settings": self.settings_public,
             "questions_meta": questions_meta,
+            "timing_granularity": dict(self._timing_granularity),
         }
         (self.folder / "run.json").write_text(json.dumps(manifest, indent=2, default=str), encoding="utf-8")
 

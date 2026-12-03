@@ -15,6 +15,7 @@ from collections.abc import Mapping, Sequence
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote, urlparse
 
 PASS = 1.0
 FAIL = 0.0
@@ -30,6 +31,124 @@ POWERBI_KINDS = (
     "powerbi_link",
     "fabric_data_agent",
 )
+
+_PBI = re.compile(
+    r"https?://(?:app\.)?(?:powerbi\.com|fabric\.microsoft\.com)/"
+    r"(?:groups/(?P<ws>[^/?#]+)/)?"
+    r"(?P<kind>reports|datasets|semanticmodels|rdlreports|dashboards|apps|links|aiskills|dataagents)/"
+    r"(?P<id>[0-9A-Za-z-]+)",
+    re.I,
+)
+_KIND_MAP: dict[str, str] = {
+    "reports": "powerbi_report",
+    "datasets": "semantic_model",
+    "semanticmodels": "semantic_model",
+    "rdlreports": "paginated_report",
+    "dashboards": "powerbi_dashboard",
+    "apps": "powerbi_app",
+    "links": "powerbi_link",
+    "aiskills": "fabric_data_agent",
+    "dataagents": "fabric_data_agent",
+}
+_MD_LINK = re.compile(r"\[(?P<name>[^\]]{1,200})\]\((?P<url>https?://[^)\s]+)\)")
+_BARE_URL = re.compile(r"(?<![(\[])https?://[^\s)\]>\"']+")
+
+
+def classify_url(url: str | None) -> tuple[str, str, str]:
+    """Return (kind, workspace_id, item_id) for a URL."""
+    cleaned = (url or "").strip()
+    m = _PBI.search(cleaned)
+    if m:
+        return _KIND_MAP[m.group("kind").lower()], (m.group("ws") or ""), m.group("id")
+    host = (urlparse(cleaned).hostname or "").lower()
+    if host.endswith("-my.sharepoint.com"):
+        return "onedrive_file", "", ""
+    if host.endswith(".sharepoint.com"):
+        return "sharepoint_file", "", ""
+    if host.endswith("teams.microsoft.com"):
+        return "teams", "", ""
+    if host.endswith("office.com") or host.endswith("outlook.office.com") or host.endswith("outlook.office365.com"):
+        return "m365", "", ""
+    if host:
+        return "web", "", ""
+    return "other", "", ""
+
+
+def _name_from_url(url: str) -> str:
+    path = urlparse(url).path.rstrip("/")
+    last = unquote(path.split("/")[-1]) if path else ""
+    return last or (urlparse(url).hostname or url)
+
+
+def make_artifact(
+    name: str | None,
+    url: str,
+    source: str,
+    attribution_type: str = "",
+    attribution_source: str = "",
+) -> dict[str, Any]:
+    kind, ws, item_id = classify_url(url)
+    return {
+        "kind": kind,
+        "name": (name or "").strip() or _name_from_url(url),
+        "url": url,
+        "workspace_id": ws,
+        "item_id": item_id,
+        "source": source,
+        "attribution_type": attribution_type or "",
+        "attribution_source": attribution_source or "",
+        "answer_cited": source == "answer_link",
+    }
+
+
+def extract_artifacts(
+    attributions: Sequence[Mapping[str, Any]] | None,
+    answer_text: str = "",
+) -> list[dict[str, Any]]:
+    """Collect artifacts from Chat API attributions plus links in the answer text."""
+    found: list[dict[str, Any]] = []
+    for att in attributions or []:
+        url = str(att.get("seeMoreWebUrl") or att.get("url") or "")
+        if not url:
+            continue
+        found.append(
+            make_artifact(
+                str(att.get("providerDisplayName") or ""),
+                url,
+                "attribution",
+                str(att.get("attributionType") or ""),
+                str(att.get("attributionSource") or ""),
+            )
+        )
+    text = answer_text or ""
+    for m in _MD_LINK.finditer(text):
+        found.append(make_artifact(m.group("name"), m.group("url"), "answer_link"))
+    for m in _BARE_URL.finditer(_MD_LINK.sub(" ", text)):
+        found.append(make_artifact("", m.group(0), "answer_link"))
+    unique: list[dict[str, Any]] = []
+    seen: set[tuple[str, str]] = set()
+    for a in found:
+        key = (str(a["kind"]), str(a["item_id"] or a["url"]).lower())
+        if key in seen:
+            # prefer the entry that carries a display name
+            for u in unique:
+                if (str(u["kind"]), str(u["item_id"] or u["url"]).lower()) == key:
+                    u["answer_cited"] = bool(u.get("answer_cited", False) or a["answer_cited"])
+                    if not u["name"] and a["name"]:
+                        u["name"] = a["name"]
+            continue
+        seen.add(key)
+        unique.append(a)
+    return unique
+
+
+def powerbi_artifacts(artifacts: Sequence[Mapping[str, Any]] | None) -> list[dict[str, Any]]:
+    return [dict(a) for a in artifacts or [] if a.get("kind") in POWERBI_KINDS]
+
+
+def summarize(artifacts: Sequence[Mapping[str, Any]] | None) -> str:
+    return "; ".join("%s (%s)" % (a.get("name") or a.get("url"), a.get("kind")) for a in artifacts or [])
+
 
 _TEN = Decimal(10)
 _SCALES: dict[str, Decimal] = {
@@ -2047,6 +2166,8 @@ def model_check(
     correlation_confidence = str(
         info.get("correlation_confidence") or ("high" if routing_evidence == "tool_call" else "none")
     )
+    shared_window = bool(info.get("shared_window", False))
+    corr_low = correlation_confidence.strip().lower() == "low"
     models = _extract_queried_models(info)
 
     common = {
@@ -2056,6 +2177,18 @@ def model_check(
         "correlation_confidence": correlation_confidence,
         "decoy_hit": False,
     }
+
+    if (shared_window or corr_low) and (status not in ("disabled", "") or routing_evidence == "tool_call" or models):
+        if shared_window and corr_low:
+            reason = (
+                "low correlation confidence over a shared batch window; "
+                "cannot attribute observed semantic model queries to this prompt"
+            )
+        elif shared_window:
+            reason = "shared batch window; cannot attribute observed semantic model queries to a single prompt"
+        else:
+            reason = "low correlation confidence; cannot attribute observed semantic model queries to this prompt"
+        return _check_dict(-1, reason, shared_window=shared_window, **common)
 
     decoy_list = split_list(decoys)
     decoy_hits = [m for m in models if any(d.lower() == m.lower() or name_matches(m, d) for d in decoy_list)]
@@ -2093,11 +2226,37 @@ def score_model(
     decoys: Any = None,
     *,
     routing_evidence: str = "",
-    correlation_confidence: str = "none",
+    correlation_confidence: str = "",
+    shared_window: bool = False,
 ) -> dict[str, Any] | None:
     """Backwards-compatible v1 wrapper for semantic-model query verification."""
     status = (trace_status or "disabled").lower()
     models = sorted(set(queried_models or []))
+    corr_conf = (correlation_confidence or "").strip()
+    corr_low = corr_conf.lower() == "low"
+    effective_corr_conf = corr_conf or "none"
+
+    if status == "disabled" and routing_evidence != "tool_call" and not models:
+        return None
+    if shared_window or corr_low:
+        if shared_window and corr_low:
+            reason = (
+                "low correlation confidence over a shared batch window; "
+                "cannot attribute observed semantic model queries to this prompt"
+            )
+        elif shared_window:
+            reason = "shared batch window; cannot attribute observed semantic model queries to a single prompt"
+        else:
+            reason = "low correlation confidence; cannot attribute observed semantic model queries to this prompt"
+        return _result(
+            INCONCLUSIVE,
+            reason,
+            queried=models,
+            trace_status=status,
+            routing_evidence=routing_evidence,
+            correlation_confidence=effective_corr_conf,
+            shared_window=bool(shared_window),
+        )
     decoy_hits = [m for m in models if any(name_matches(m, d) for d in split_list(decoys))]
     if decoy_hits:
         return _result(
@@ -2107,7 +2266,7 @@ def score_model(
             queried=models,
             trace_status=status,
             routing_evidence=routing_evidence,
-            correlation_confidence=correlation_confidence,
+            correlation_confidence=effective_corr_conf,
         )
     if status == "disabled" and routing_evidence != "tool_call":
         return None
@@ -2118,7 +2277,7 @@ def score_model(
             queried=models,
             trace_status=status,
             routing_evidence=routing_evidence,
-            correlation_confidence=correlation_confidence,
+            correlation_confidence=effective_corr_conf,
         )
     if not models:
         return _result(
@@ -2127,7 +2286,7 @@ def score_model(
             queried=models,
             trace_status=status,
             routing_evidence=routing_evidence,
-            correlation_confidence=correlation_confidence,
+            correlation_confidence=effective_corr_conf,
         )
     targets = split_list(expected_model)
     if not targets:
@@ -2137,7 +2296,7 @@ def score_model(
             queried=models,
             trace_status=status,
             routing_evidence=routing_evidence,
-            correlation_confidence=correlation_confidence,
+            correlation_confidence=effective_corr_conf,
         )
     if any(name_matches(m, t) for m in models for t in targets):
         return _result(
@@ -2146,7 +2305,7 @@ def score_model(
             queried=models,
             trace_status=status,
             routing_evidence=routing_evidence,
-            correlation_confidence=correlation_confidence,
+            correlation_confidence=effective_corr_conf,
         )
     return _result(
         FAIL,
@@ -2154,7 +2313,7 @@ def score_model(
         queried=models,
         trace_status=status,
         routing_evidence=routing_evidence,
-        correlation_confidence=correlation_confidence,
+        correlation_confidence=effective_corr_conf,
     )
 
 

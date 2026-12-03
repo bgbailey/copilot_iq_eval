@@ -35,7 +35,7 @@ python -m cfeval compare --baseline runs/check-untuned --candidate runs/check-tu
 
 ## Documentation & Governance Gates
 
-- [ ] `README.md` is `<= 150` lines, embeds `docs/architecture/simplified-architecture.png` and `docs/architecture/adoption-stages.png`, and completes its 60-second offline quickstart without cloud credentials.
+- [ ] `README.md` is `<= 150` lines, embeds `docs/architecture/evaluation-end-to-end.png` and `docs/architecture/adoption-stages.png`, and completes its 60-second offline quickstart without cloud credentials.
 - [ ] [`TRANSPARENCY_FAQ.md`](../../TRANSPARENCY_FAQ.md) accurately reflects supported case types, routing evidence tiers, `pass@k` vs `pass^k`, and judge calibration requirements.
 - [ ] All bundled golden sets (`contoso.yaml`, `contoso-smoke.yaml`, `contoso-work.yaml`) and sample kits (`samples/contoso/`, `samples/work-iq/`) use strictly synthetic `@contoso.com` / `.example` identifiers.
 - [ ] Zero real tenant GUIDs, customer names, internal codenames, or secrets appear in tracked files or notebook outputs.

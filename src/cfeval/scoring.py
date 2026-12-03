@@ -267,6 +267,7 @@ def score_observation(
             "queries": getattr(raw_trace, "queries", []),
             "correlation_confidence": getattr(raw_trace, "correlation_confidence", "none"),
             "routing_evidence": getattr(raw_trace, "routing_evidence", ""),
+            "shared_window": bool(getattr(raw_trace, "shared_window", False)),
         }
     else:
         trace_info = {}
@@ -674,7 +675,8 @@ def deterministic_checks(
         q.model,
         q.decoys,
         routing_evidence=str(trace.get("routing_evidence") or ""),
-        correlation_confidence=str(trace.get("correlation_confidence") or "none"),
+        correlation_confidence=str(trace.get("correlation_confidence") or ""),
+        shared_window=bool(trace.get("shared_window", False)),
     )
     if model is not None:
         checks["model"] = model

@@ -5,6 +5,8 @@ from __future__ import annotations
 import csv
 import hashlib
 import json
+import os
+import tempfile
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -245,9 +247,38 @@ def golden_hash(path: str | Path) -> str:
 
 
 def write_golden(questions: list[GoldenQuestion], path: str | Path) -> None:
-    with Path(path).open("w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=COLUMNS)
-        w.writeheader()
-        for q in questions:
-            d = asdict(q)
-            w.writerow({c: ("" if d.get(c) is None else d.get(c)) for c in COLUMNS})
+    target = Path(path)
+    if target.suffix.lower() in (".yaml", ".yml", ".json"):
+        from .golden_v2 import update_golden_v2_expected
+
+        update_golden_v2_expected(questions, target)
+        return
+
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            newline="",
+            encoding="utf-8",
+            dir=str(target.parent),
+            prefix=f".{target.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as f:
+            w = csv.DictWriter(f, fieldnames=COLUMNS)
+            w.writeheader()
+            for q in questions:
+                d = asdict(q)
+                w.writerow({c: ("" if d.get(c) is None else d.get(c)) for c in COLUMNS})
+            f.flush()
+            os.fsync(f.fileno())
+            tmp_path = Path(f.name)
+        os.replace(tmp_path, target)
+    except Exception:
+        if tmp_path is not None and tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
+        raise

@@ -14,6 +14,18 @@ personas:
     token_cache: .cache/msal_finance.bin
     access_scope: finance_and_revenue
     notes: Read and build access on Revenue & Profitability and Finance Actuals models.
+  sales_leader:
+    sign_in_env: CFEVAL_SALES_LEADER_UPN
+    default_upn: eval.sales@contoso.com
+    token_cache: .cache/msal_sales_leader.bin
+    access_scope: sales_commercial
+    notes: Read access on Sales Analytics and commercial pipeline semantic models.
+  ops_manager:
+    sign_in_env: CFEVAL_OPS_MANAGER_UPN
+    default_upn: eval.ops@contoso.com
+    token_cache: .cache/msal_ops_manager.bin
+    access_scope: service_operations
+    notes: Read access on Service Operations incident, SLA, and supply chain models.
   regional_emea:
     sign_in_env: CFEVAL_EMEA_UPN
     default_upn: eval.emea@contoso.com

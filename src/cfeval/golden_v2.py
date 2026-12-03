@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import math
+import os
 import re
+import tempfile
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 from .golden import GoldenQuestion, GoldenSetError
+from .personas import PersonaSpec, load_personas, normalize_persona_name
 
 SCHEMA_URI = "cfeval.golden/v2"
 
@@ -353,8 +357,19 @@ def _lint_questions(questions: Sequence[GoldenQuestion], as_of: str = "") -> lis
     if len(questions) < 20:
         warnings.append(f"suite has {len(questions)} cases (recommended >= 20 for stable intervals)")
 
+    known_personas: dict[str, PersonaSpec] | None = None
+    if any(q.persona for q in questions):
+        try:
+            known_personas = load_personas()
+        except Exception:
+            known_personas = None
+
     seen_norm_q: dict[str, str] = {}
     for q in questions:
+        if q.persona and known_personas is not None:
+            norm_p = normalize_persona_name(q.persona)
+            if norm_p and norm_p not in known_personas:
+                warnings.append(f"question {q.id}: persona '{q.persona}' is not defined in config/personas.yaml")
         if q.case_type == "scalar" and not q.reference_dax:
             warnings.append(f"{q.id}: missing reference_dax for scalar expectation")
         if q.expected_artifact and not q.expected_artifact_id:
@@ -613,3 +628,108 @@ def convert_csv_to_yaml(csv_path: str | Path, yaml_path: str | Path | None = Non
     if yaml_path is not None:
         Path(yaml_path).write_text(rendered, encoding="utf-8")
     return rendered
+
+
+def _coerce_numeric_like(existing: Any, new_value: float) -> int | float:
+    if isinstance(existing, int) and not isinstance(existing, bool) and float(new_value).is_integer():
+        return int(new_value)
+    return float(new_value)
+
+
+def update_golden_v2_expected(questions: Sequence[GoldenQuestion], path: str | Path) -> Path:
+    """Update expected values in an existing v2 YAML or JSON golden suite in-place, preserving structure."""
+    import yaml
+
+    file_path = Path(path)
+    if not file_path.exists():
+        raise GoldenSetError(f"golden set not found: {file_path}")
+
+    suffix = file_path.suffix.lower()
+    if suffix not in (".yaml", ".yml", ".json"):
+        raise GoldenSetError(f"update_golden_v2_expected requires .yaml, .yml, or .json, got {suffix!r}")
+
+    raw_text = file_path.read_text(encoding="utf-8")
+    if suffix == ".json":
+        doc: Any = json.loads(raw_text)
+    else:
+        doc = yaml.safe_load(raw_text)
+
+    if isinstance(doc, list):
+        entries = doc
+    elif isinstance(doc, dict):
+        if isinstance(doc.get("cases"), list):
+            entries = doc["cases"]
+        elif isinstance(doc.get("questions"), list):
+            entries = doc["questions"]
+        else:
+            raise GoldenValidationError(f"{file_path}: golden document must contain a 'cases' or 'questions' list")
+    else:
+        raise GoldenValidationError(f"{file_path}: golden root must be an object or non-empty list")
+
+    by_id = {q.id: q for q in questions if q.id}
+    for idx, raw_item in enumerate(entries):
+        if not isinstance(raw_item, dict):
+            continue
+        qid = str(raw_item.get("id") or "").strip()
+        q = by_id.get(qid)
+        if q is None or q.expected_value is None:
+            continue
+
+        # Deep-copy the case entry so YAML anchors/aliases shared across cases are never mutated in place.
+        item = copy.deepcopy(raw_item)
+        entries[idx] = item
+
+        updated = False
+        if "expected_value" in item:
+            item["expected_value"] = _coerce_numeric_like(item["expected_value"], q.expected_value)
+            updated = True
+        if "expected" in item and (
+            item["expected"] is None
+            or (isinstance(item["expected"], (int, float)) and not isinstance(item["expected"], bool))
+        ):
+            item["expected"] = _coerce_numeric_like(item["expected"], q.expected_value)
+            updated = True
+        for block_key in ("expectation", "expect"):
+            block = item.get(block_key)
+            if isinstance(block, dict) and "value" in block:
+                cur_val = block["value"]
+                if cur_val is None or (isinstance(cur_val, (int, float)) and not isinstance(cur_val, bool)):
+                    block_copy = dict(block)
+                    block_copy["value"] = _coerce_numeric_like(cur_val, q.expected_value)
+                    item[block_key] = block_copy
+                    updated = True
+        if not updated:
+            item["expected"] = q.expected_value
+
+    validate_golden_dict(doc, source=str(file_path), raise_on_error=True)
+
+    rendered = (
+        json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
+        if suffix == ".json"
+        else yaml.safe_dump(doc, sort_keys=False, allow_unicode=True)
+    )
+
+    tmp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=str(file_path.parent),
+            prefix=f".{file_path.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as fh:
+            fh.write(rendered)
+            fh.flush()
+            os.fsync(fh.fileno())
+            tmp_path = Path(fh.name)
+        os.replace(tmp_path, file_path)
+    except Exception:
+        if tmp_path is not None and tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
+        raise
+
+    return file_path

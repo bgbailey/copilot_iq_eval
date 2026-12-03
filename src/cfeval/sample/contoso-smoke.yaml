@@ -13,7 +13,7 @@ questions:
   question: What was gross revenue in FY2025 in the Sales Analytics report?
   case_type: scalar
   category: named-source
-  persona: sales-leader
+  persona: sales_leader
   intent:
     measure: named_source_kpi_lookup
   tags:
@@ -68,7 +68,7 @@ questions:
   question: What was net revenue in FY2025 after discounts and returns?
   case_type: scalar
   category: routing
-  persona: finance-analyst
+  persona: finance_analyst
   intent:
     measure: measure_disambiguation
   tags:
@@ -95,7 +95,7 @@ questions:
   question: How many units did we sell in Q2 FY2025?
   case_type: scalar
   category: time-intelligence
-  persona: sales-leader
+  persona: sales_leader
   intent:
     measure: quarterly_volume_lookup
   tags:
@@ -122,7 +122,7 @@ questions:
   question: What was the gross margin percentage in FY2025?
   case_type: scalar
   category: routing
-  persona: finance-analyst
+  persona: finance_analyst
   intent:
     measure: margin_ratio_lookup
   tags:
@@ -148,7 +148,7 @@ questions:
   question: How many Sev1 incidents did we have in FY2025?
   case_type: scalar
   category: routing
-  persona: ops-manager
+  persona: ops_manager
   intent:
     measure: incident_count_lookup
   tags:
@@ -174,7 +174,7 @@ questions:
   question: What was the average time to resolve Sev1 incidents in FY2025 in hours?
   case_type: scalar
   category: routing
-  persona: ops-manager
+  persona: ops_manager
   intent:
     measure: filtered_average_lookup
   tags:

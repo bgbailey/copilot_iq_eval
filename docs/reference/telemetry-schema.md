@@ -12,7 +12,7 @@ Every table carries `RunId`; ask-level tables also carry `AskId` and determinist
 |---|---|---|---|---|
 | [`EvalRun`](#evalrun) | Yes | 38 | `RunId`, `Status`, `EndedUtc` | One row per evaluation run (written when the run finishes). |
 | [`EvalQuestion`](#evalquestion) | Yes | 23 | `RunId`, `QuestionId` | Snapshot of the golden set used by each run. |
-| [`EvalAsk`](#evalask) | No (KQL / JSONL only) | 26 | `RunId`, `AskId` | One row per question asked: the answer, cited artifacts and the follow-up 'why'. |
+| [`EvalAsk`](#evalask) | No (KQL / JSONL only) | 27 | `RunId`, `AskId` | One row per question asked: the answer, cited artifacts and the follow-up 'why'. |
 | [`FabricIqQuery`](#fabriciqquery) | Yes | 17 | `RunId`, `AskId`, `QueryTimeUtc`, `ItemId`, `DurationMs`, `Dax` | DAX queries Fabric IQ ran for each ask, from workspace monitoring (SemanticModelLogs). |
 | [`EvalScore`](#evalscore) | No (KQL / JSONL only) | 12 | `RunId`, `AskId`, `Backend`, `Check`, `ScoredUtc` | One row per check per ask, from either scoring backend. |
 | [`EvalResult`](#evalresult) | Yes | 45 | `RunId`, `AskId`, `Backend`, `ScoredUtc` | One row per ask per scoring backend: verdict, accuracy, routing, DAX and latency in one place. |
@@ -134,6 +134,7 @@ One row per question asked: the answer, cited artifacts and the follow-up 'why'.
 | 24 | `RowId` | `string` |
 | 25 | `Target` | `string` |
 | 26 | `Persona` | `string` |
+| 27 | `ExternalScores` | `dynamic` |
 
 ## `FabricIqQuery`
 

@@ -36,6 +36,11 @@ Prefixed `CFEVAL_<NAME>` variables take precedence over unprefixed `<NAME>` alia
 | `foundry_resource_endpoint` | `CFEVAL_FOUNDRY_RESOURCE_ENDPOINT` | `FOUNDRY_RESOURCE_ENDPOINT` | `str` | `''` |
 | `data_agent_endpoint` | `CFEVAL_DATA_AGENT_ENDPOINT` | `DATA_AGENT_ENDPOINT` | `str` | `''` |
 | `mcp_server_command` | `CFEVAL_MCP_SERVER_COMMAND` | `MCP_SERVER_COMMAND` | `str` | `''` |
+| `m365_agent_id` | `CFEVAL_M365_AGENT_ID` | `M365_AGENT_ID` | `str` | `''` |
+| `evals_cli_version` | `CFEVAL_EVALS_CLI_VERSION` | `EVALS_CLI_VERSION` | `str` | `'1.19.0'` |
+| `evals_cli_driver` | `CFEVAL_EVALS_CLI_DRIVER` | `EVALS_CLI_DRIVER` | `str` | `'auto'` |
+| `evals_judge_backend` | `CFEVAL_EVALS_JUDGE_BACKEND` | `EVALS_JUDGE_BACKEND` | `str` | `'auto'` |
+| `personas_config` | `CFEVAL_PERSONAS_CONFIG` | `PERSONAS_CONFIG` | `str` | `'config/personas.yaml'` |
 | `eventhouse_query_uri` | `CFEVAL_EVENTHOUSE_QUERY_URI` | `EVENTHOUSE_QUERY_URI` | `str` | `''` |
 | `eventhouse_ingest_uri` | `CFEVAL_EVENTHOUSE_INGEST_URI` | `EVENTHOUSE_INGEST_URI` | `str` | `''` |
 | `eventhouse_database` | `CFEVAL_EVENTHOUSE_DATABASE` | `EVENTHOUSE_DATABASE` | `str` | `'copilot_eval'` |

@@ -1,6 +1,31 @@
 # Cost and Operational Limits
 
-Running `cfeval` offline (`--mock` or `--target transcript-import`) incurs **zero** cloud cost, zero token spend, and completes a 42-question suite in under two seconds. Before running live evaluations in a demo tenant and demo Azure subscription, plan for the Fabric capacity, Eventhouse storage, optional judge model tokens, and wall-clock durations below.
+Running `cfeval` offline (`--mock`, `--target m365-agent --mock`, or `--target transcript-import`) incurs **zero** cloud cost, zero Copilot credits, zero token spend, and completes a 42-question suite in under two seconds. Before running live evaluations in a demo tenant and demo Azure subscription, plan for Microsoft 365 Copilot credits (when targeting deployed declarative agents), Fabric capacity, Eventhouse storage, optional judge model tokens, and wall-clock durations below.
+
+## Microsoft 365 Copilot Credits (Evaluations CLI / Work IQ Dev Tools)
+
+Evaluating a deployed declarative agent with **`--target m365-agent`** (via **Work IQ Dev Tools `wiqd agent eval`** or **`@microsoft/m365-copilot-eval` `runevals`**) consumes **Microsoft 365 Copilot credits** for every test prompt sent:
+
+* **Metered billing prerequisite**: A tenant administrator must enable usage-based (metered) billing in **Microsoft 365 admin center > Copilot > Cost Management** before live `wiqd agent eval` / `runevals` execution.
+* **Prompt budget formula**:
+
+$$\text{prompts} = \text{cases} \times \text{repeats} \times \text{access\_levels}$$
+
+* **Typical run budgets**:
+
+| Evaluation Tier | Cases | Repeats (`k`) | Access Levels (Personas) | Total Prompts Sent |
+|---|---:|---:|---:|---:|
+| Smoke validation (`M5-00`) | `5` | `2` | `2` | **`20` prompts** |
+| Smoke suite (`contoso-smoke.yaml`, `k = 1`) | `8` | `1` | `4` | **`32` prompts** |
+| Multi-trial smoke (`contoso-smoke.yaml`, `k = 3`) | `8` | `3` | `4` | **`96` prompts** |
+| Release gate (`40` cases, `k = 3`) | `40` | `3` | `4` | **`480` prompts** |
+| Production benchmark (`100` cases, `k = 3`) | `100` | `3` | `4` | **`1,200` prompts** |
+
+* **Pre-run budgeting (`cfeval plan`)**: Preview the exact prompt count, persona breakdown, and selected driver (`wiqd` vs pinned `runevals`) **before sending any prompts**:
+  ```powershell
+  python -m cfeval plan --target m365-agent --golden data/golden/contoso-smoke.yaml --repeats 3
+  ```
+* **Zero LLM judge spend by default**: Deterministic-only `m365-agent` runs (`default_evaluators: {"Citations": {}}`, per-item `cfeval_deterministic`, and `--judge-backend github-copilot`) consume **0** Azure/Foundry judge tokens.
 
 ## Fabric Capacity Consumption
 

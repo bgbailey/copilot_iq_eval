@@ -105,6 +105,15 @@ def _row_category(row: dict[str, Any]) -> str:
     return str(cat or "uncategorized")
 
 
+def _row_persona(row: dict[str, Any]) -> str:
+    raw = row.get("Persona")
+    if raw is None or not str(raw).strip():
+        raw = row.get("persona")
+    if raw is None:
+        return ""
+    return str(raw).strip()
+
+
 def _row_criticality(row: dict[str, Any]) -> str:
     crit = row.get("Criticality") if "Criticality" in row else row.get("criticality", "standard")
     return str(crit or "standard").lower()
@@ -225,6 +234,48 @@ def summarize_run_stats(rows: list[dict[str, Any]], k: int = 1) -> dict[str, Any
             "error_count": c_err,
         }
 
+    has_any_persona = any(_row_persona(row) for row in rows)
+    by_persona: dict[str, dict[str, Any]] = {}
+    if has_any_persona:
+        persona_rows: dict[str, list[dict[str, Any]]] = {}
+        for row in rows:
+            persona_key = _row_persona(row) or "unspecified"
+            persona_rows.setdefault(persona_key, []).append(row)
+
+        for persona_key, p_rows in persona_rows.items():
+            p_grouped: dict[str, list[dict[str, Any]]] = {}
+            for idx, r in enumerate(p_rows):
+                p_grouped.setdefault(_row_qid(r, idx), []).append(r)
+
+            p_qs: list[tuple[int, int, float, float]] = []
+            for q_rows in p_grouped.values():
+                qn = len(q_rows)
+                qc = sum(1 for r in q_rows if _row_verdict(r) == "PASS")
+                p_qs.append((qn, qc, pass_at_k(qn, qc, k), pass_pow_k(qn, qc, k)))
+
+            p_total = len(p_rows)
+            p_verdicts = [_row_verdict(r) for r in p_rows]
+            p_pass = sum(1 for v in p_verdicts if v == "PASS")
+            p_inc = sum(1 for v in p_verdicts if v == "INCONCLUSIVE")
+            p_err = sum(1 for v in p_verdicts if v == "ERROR")
+            pw_low, pw_high = wilson_interval(p_pass, p_total)
+            p_qcount = len(p_qs)
+            by_persona[persona_key] = {
+                "question_count": p_qcount,
+                "total_asks": p_total,
+                "passed_asks": p_pass,
+                "pass_rate": p_pass / p_total if p_total > 0 else 0.0,
+                "wilson_low": pw_low,
+                "wilson_high": pw_high,
+                "mean_pass_at_k": (sum(pk for (_qn, _qc, pk, _ppk) in p_qs) / p_qcount) if p_qcount > 0 else 0.0,
+                "mean_pass_pow_k": (sum(ppk for (_qn, _qc, _pk, ppk) in p_qs) / p_qcount) if p_qcount > 0 else 0.0,
+                "observed_all_pass_rate": (
+                    sum(1 for (qn, qc, _pk, _ppk) in p_qs if qn > 0 and qc == qn) / p_qcount if p_qcount > 0 else 0.0
+                ),
+                "inconclusive_rate": p_inc / p_total if p_total > 0 else 0.0,
+                "error_count": p_err,
+            }
+
     return {
         "k": k,
         "question_count": question_count,
@@ -246,6 +297,7 @@ def summarize_run_stats(rows: list[dict[str, Any]], k: int = 1) -> dict[str, Any
         "critical_failure_ids": critical_failure_ids,
         "consistency_rate": consistency_rate,
         "by_category": by_category,
+        "by_persona": by_persona,
         "questions": questions,
         "per_question": per_question,
     }

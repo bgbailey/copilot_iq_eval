@@ -207,6 +207,13 @@ class Settings:
     data_agent_endpoint: str = ""
     mcp_server_command: str = ""
 
+    # M365 declarative agent, Evaluations CLI, and multi-persona runs (M5)
+    m365_agent_id: str = ""  # explicit declarative agent ID, e.g. T_contoso-sales.declarativeAgent or U_<guid>
+    evals_cli_version: str = "1.19.0"  # pinned @microsoft/m365-copilot-eval version for standalone runevals driver
+    evals_cli_driver: str = "auto"  # auto | wiqd | runevals
+    evals_judge_backend: str = "auto"  # auto | github-copilot | azure
+    personas_config: str = "config/personas.yaml"
+
     # Telemetry Eventhouse (KQL database)
     eventhouse_query_uri: str = ""
     eventhouse_ingest_uri: str = ""
@@ -288,7 +295,12 @@ class Settings:
                 values[f.name] = float(raw)
             else:
                 values[f.name] = raw
-        values.update({k: v for k, v in overrides.items() if v is not None})
+        values.update({k: v for k, v in overrides.items() if v is not None and k != "extra"})
+        target_explicit = bool(str(values.get("target") or "").strip())
+        raw_extra = overrides.get("extra")
+        extra_dict: dict[str, Any] = dict(raw_extra) if isinstance(raw_extra, dict) else {}
+        extra_dict.setdefault("target_explicit", target_explicit)
+        values["extra"] = extra_dict
         return cls(**values)
 
     @property
@@ -334,5 +346,6 @@ class Settings:
             "foundry_sp_client_id",
             "foundry_sp_secret_name",
             "mcp_server_command",
+            "m365_agent_id",
         }
         return {f.name: getattr(self, f.name) for f in fields(self) if f.name not in hidden}
