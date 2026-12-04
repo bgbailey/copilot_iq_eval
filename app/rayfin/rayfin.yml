@@ -1,0 +1,45 @@
+id: copilot-eval-scorecard
+name: copilot-eval-scorecard
+version: 1.0.0
+services:
+  auth:
+    enabled: true
+    fabric:
+      enabled: true
+    allowedRedirectUris:
+      - http://localhost:5173
+  data:
+    enabled: true
+    dialect: mssql
+  staticHosting:
+    enabled: true
+    folder: dist
+    buildCommand: npm run build:fabric
+    indexDocument: index.html
+    assetAccess: protected
+  functions:
+    enabled: false
+  storage:
+    enabled: false
+connectors:
+  # Reviewer-only boundary: `evals` uses application auth to read cross-access-level results.
+  # Deploy `eval_lh` and this app in a reviewer-only workspace; never grant test accounts access.
+  - name: evals
+    type: fabric-sqlanalytics
+    config:
+      workspaceId: <workspace-id>
+      itemId: <sql-endpoint-id>
+    auth:
+      type: application
+    operations:
+      - name: read
+  - name: sales
+    type: fabric-semanticmodel
+    config:
+      workspaceId: <model-workspace-id>
+      itemId: <semantic-model-id>
+    auth:
+      type: delegated
+    version: "1"
+    operations:
+      - name: executeQuery

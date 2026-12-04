@@ -1,0 +1,37 @@
+{
+  "name": "copilot-eval-scorecard",
+  "description": "Microsoft Fabric Apps (Rayfin) scorecard and review app for Work IQ Copilot agent evaluations.",
+  "license": "MIT",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "build:fabric": "npm run build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@microsoft/rayfin-auth": "1.36.2",
+    "@microsoft/rayfin-auth-provider-fabric": "1.36.2",
+    "@microsoft/rayfin-client": "1.36.2",
+    "@microsoft/rayfin-connector-fabric-graphql": "^1.36.2",
+    "@microsoft/rayfin-connector-fabric-semanticmodel": "^1.36.2",
+    "@microsoft/rayfin-connectors": "^1.36.2",
+    "@microsoft/rayfin-core": "1.36.2",
+    "@microsoft/rayfin-data": "1.36.2",
+    "@microsoft/rayfin-lib": "1.36.2",
+    "react": "^19.0.0",
+    "react-dom": "^19.2.5"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^5.0.0",
+    "typescript": "~5.8.3",
+    "vite": "^7.2.6"
+  },
+  "overrides": {
+    "@types/estree": "1.0.8"
+  }
+}

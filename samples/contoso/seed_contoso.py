@@ -1,6 +1,6 @@
-"""Verify Contoso CSV aggregates against data/golden/contoso.yaml or export a Lakehouse seed folder.
+"""Verify Contoso CSV aggregates against evals/golden_questions.csv or export a Lakehouse seed folder.
 
-Uses only the Python standard library (with optional PyYAML support when available).
+Uses only the Python standard library.
 """
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from typing import Any
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 TABLES_DIR = HERE / "tables"
-DEFAULT_GOLDEN = ROOT / "data" / "golden" / "contoso.yaml"
+DEFAULT_GOLDEN = ROOT / "evals" / "golden_questions.csv"
 
 TABLE_FILES = (
     "dim_region.csv",
@@ -31,78 +31,21 @@ def _read_csv(path: Path) -> list[dict[str, str]]:
         return list(csv.DictReader(handle))
 
 
-def _load_golden_questions(golden_path: Path) -> dict[str, dict[str, Any]]:
-    text = golden_path.read_text(encoding="utf-8")
-    try:
-        import yaml  # type: ignore[import-untyped]
-
-        doc = yaml.safe_load(text)
-        items = doc.get("questions", [])
-        return {str(item["id"]): dict(item) for item in items}
-    except ImportError:
-        # Minimal stdlib fallback parser for id + expected scalar lines
-        questions: dict[str, dict[str, Any]] = {}
-        current_id: str | None = None
-        for raw_line in text.splitlines():
-            stripped = raw_line.strip()
-            if stripped.startswith("- id:"):
-                current_id = stripped.split(":", 1)[1].strip()
-                questions[current_id] = {"id": current_id}
-            elif current_id and stripped.startswith("expected:"):
-                val = stripped.split(":", 1)[1].strip()
-                if val not in ("null", "", "~"):
-                    questions[current_id]["expected"] = float(val)
-        return questions
+def _load_golden_rows(golden_path: Path) -> dict[tuple[str, str], dict[str, str]]:
+    rows = _read_csv(golden_path)
+    return {(r["test_id"].strip(), r["access_level"].strip()): r for r in rows}
 
 
-def compute_aggregates(tables_dir: Path = TABLES_DIR) -> dict[str, Any]:
+def compute_aggregates(tables_dir: Path = TABLES_DIR) -> dict[tuple[str, str], float]:
     regions = {r["region_code"]: r for r in _read_csv(tables_dir / "dim_region.csv")}
     products = {p["product_code"]: p for p in _read_csv(tables_dir / "dim_product.csv")}
     dates = {d["period_key"]: d for d in _read_csv(tables_dir / "dim_date.csv")}
     facts = _read_csv(tables_dir / "fact_sales_summary.csv")
 
-    fy25_facts = [f for f in facts if dates[f["period_key"]]["fiscal_year"] == "FY2025"]
-    fy24_facts = [f for f in facts if dates[f["period_key"]]["fiscal_year"] == "FY2024"]
-    q2_fy25_facts = [f for f in facts if dates[f["period_key"]]["fiscal_quarter"] == "FY2025 Q2"]
-    q3_fy25_facts = [f for f in facts if dates[f["period_key"]]["fiscal_quarter"] == "FY2025 Q3"]
-    q1_fy27_facts = [f for f in facts if dates[f["period_key"]]["fiscal_quarter"] == "FY2027 Q1"]
-    fy25_dates = [d for d in dates.values() if d["fiscal_year"] == "FY2025"]
-
-    gross_fy25 = sum(float(f["gross_revenue"]) for f in fy25_facts)
-    gross_fy24 = sum(float(f["gross_revenue"]) for f in fy24_facts)
-    net_fy25 = sum(float(f["net_revenue"]) for f in fy25_facts)
-    gp_fy25 = sum(float(f["gross_profit"]) for f in fy25_facts)
-    gp_fy24 = sum(float(f["gross_profit"]) for f in fy24_facts)
-    discounts_fy25 = sum(float(f["discounts"]) for f in fy25_facts)
-    returns_fy25 = sum(float(f["returns"]) for f in fy25_facts)
-    orders_fy25 = sum(int(f["order_count"]) for f in fy25_facts)
-    units_q2_fy25 = sum(int(f["units"]) for f in q2_fy25_facts)
-    gross_q2_fy25 = sum(float(f["gross_revenue"]) for f in q2_fy25_facts)
-    gross_q3_fy25 = sum(float(f["gross_revenue"]) for f in q3_fy25_facts)
-    gross_q1_fy27 = sum(float(f["gross_revenue"]) for f in q1_fy27_facts)
-
-    margin_fy25_pct = round((gp_fy25 / gross_fy25) * 100.0, 4)
-    margin_fy24_pct = round((gp_fy24 / gross_fy24) * 100.0, 4)
-    margin_bps = round((margin_fy25_pct - margin_fy24_pct) * 100.0, 2)
-    yoy_growth_pct = round(((gross_fy25 - gross_fy24) / gross_fy24) * 100.0, 4)
-    qoq_q3_pct = round(((gross_q3_fy25 - gross_q2_fy25) / gross_q2_fy25) * 100.0, 4)
-
-    total_quota = sum(float(r["annual_quota_fy25"]) for r in regions.values())
-    headcount_fy25 = sum(int(r["ending_headcount_fy25"]) for r in regions.values())
-    sev1_fy25 = sum(int(d["sev1_incidents"]) for d in fy25_dates)
-    mttr_fy25 = round(sum(float(d["mttr_hours"]) for d in fy25_dates) / len(fy25_dates), 4)
-    dio_fy25 = round(sum(float(d["inventory_days"]) for d in fy25_dates) / len(fy25_dates), 4)
-    otif_fy25 = round(sum(float(d["otif_pct"]) for d in fy25_dates) / len(fy25_dates), 4)
-    q4_date = dates["2025Q4"]
-
-    by_region_rev = {
-        regions[code]["region_name"]: sum(float(f["gross_revenue"]) for f in fy25_facts if f["region_code"] == code)
-        for code in regions
-    }
-    by_product_rev = {
-        products[code]["category"]: sum(float(f["gross_revenue"]) for f in fy25_facts if f["product_code"] == code)
-        for code in products
-    }
+    if set(regions) != {"NA", "EMEA", "APAC", "LATAM"}:
+        raise ValueError(f"Unexpected region codes in dim_region.csv: {sorted(regions)}")
+    if "CLOUD" not in products:
+        raise ValueError("Missing CLOUD product in dim_product.csv")
 
     # Row-level accounting invariant: net_revenue == gross_revenue - discounts - returns
     for row in facts:
@@ -111,89 +54,39 @@ def compute_aggregates(tables_dir: Path = TABLES_DIR) -> dict[str, Any]:
         if lhs != rhs:
             raise ValueError(f"Row net_revenue mismatch in {row}: expected {lhs}, got {rhs}")
 
-    # Structured expectations for Q24-Q37
-    ranked_products = [
-        cat for cat, _ in sorted(by_product_rev.items(), key=lambda kv: kv[1], reverse=True)
-    ][:3]
-    by_region_margin = {
-        regions[code]["region_name"]: round(
-            (
-                sum(float(f["gross_profit"]) for f in fy25_facts if f["region_code"] == code)
-                / by_region_rev[regions[code]["region_name"]]
-            )
-            * 100.0,
-            2,
-        )
-        for code in regions
-    }
-    ranked_margin_regions = [
-        reg for reg, _ in sorted(by_region_margin.items(), key=lambda kv: kv[1], reverse=True)
-    ][:3]
-    ranked_rev_regions = [
-        reg for reg, _ in sorted(by_region_rev.items(), key=lambda kv: kv[1], reverse=True)
-    ][:3]
-    by_wh_units = {
-        regions[code]["warehouse_code"]: sum(int(f["units"]) for f in fy25_facts if f["region_code"] == code)
-        for code in regions
-    }
-    ranked_warehouses = [
-        wh for wh, _ in sorted(by_wh_units.items(), key=lambda kv: kv[1], reverse=True)
-    ][:3]
-    quota_exceeded = {
-        regions[code]["region_name"]
-        for code in regions
-        if by_region_rev[regions[code]["region_name"]] > float(regions[code]["annual_quota_fy25"])
-    }
-    stockout_warehouses = {
-        regions[code]["warehouse_code"]
-        for code in regions
-        if regions[code]["stockout_alert"].strip().lower() == "true"
-    }
-    high_margin_products = {
-        products[code]["category"]
-        for code in products
-        if float(products[code]["target_margin_pct"]) > 45.0
-    }
-    if ranked_products != ["Cloud Platform", "Analytics Suite", "Connected Devices"]:
-        raise ValueError(f"Q24 mismatch: {ranked_products}")
-    if ranked_margin_regions != ["North America", "EMEA", "APAC"]:
-        raise ValueError(f"Q25 mismatch: {ranked_margin_regions}")
-    if ranked_rev_regions != ["North America", "EMEA", "APAC"]:
-        raise ValueError(f"Q26 mismatch: {ranked_rev_regions}")
-    if ranked_warehouses != ["WH-ORD", "WH-AMS", "WH-SIN"]:
-        raise ValueError(f"Q27 mismatch: {ranked_warehouses}")
-    if quota_exceeded != {"North America", "EMEA"}:
-        raise ValueError(f"Q28 mismatch: {quota_exceeded}")
-    if stockout_warehouses != {"WH-AMS", "WH-SIN"}:
-        raise ValueError(f"Q29 mismatch: {stockout_warehouses}")
-    if high_margin_products != {"Cloud Platform", "Analytics Suite"}:
-        raise ValueError(f"Q30 mismatch: {high_margin_products}")
+    fy25_dates = [d for d in dates.values() if d["fiscal_year"] == "FY2025"]
+    sev1_fy25 = float(sum(int(d["sev1_incidents"]) for d in fy25_dates))
+    mttr_fy25 = round(sum(float(d["mttr_hours"]) for d in fy25_dates) / len(fy25_dates), 4)
 
-    return {
-        "Q01": gross_fy25,
-        "Q02": gross_fy25,
-        "Q03": net_fy25,
-        "Q04": units_q2_fy25,
-        "Q05": margin_fy25_pct,
-        "Q06": sev1_fy25,
-        "Q07": mttr_fy25,
-        "Q08": gross_q1_fy27,
-        "Q09": yoy_growth_pct,
-        "Q10": qoq_q3_pct,
-        "Q11": margin_bps,
-        "Q12": headcount_fy25,
-        "Q13": dio_fy25,
-        "Q14": int(q4_date["active_customers"]),
-        "Q15": round(gross_fy25 / orders_fy25, 4),
-        "Q16": by_region_rev["North America"],
-        "Q17": by_region_rev["EMEA"],
-        "Q18": returns_fy25,
-        "Q19": discounts_fy25,
-        "Q20": round((gross_fy25 / total_quota) * 100.0, 1),
-        "Q21": by_product_rev["Cloud Platform"],
-        "Q22": int(q4_date["open_backlog"]),
-        "Q23": otif_fy25,
-    }
+    computed: dict[tuple[str, str], float] = {}
+    for access_level, region_filter in (("full_access", None), ("emea", "EMEA")):
+        scoped = [f for f in facts if region_filter is None or f["region_code"] == region_filter]
+        fy25 = [f for f in scoped if dates[f["period_key"]]["fiscal_year"] == "FY2025"]
+        q2_fy25 = [f for f in scoped if dates[f["period_key"]]["fiscal_quarter"] == "FY2025 Q2"]
+        q1_fy27 = [f for f in scoped if dates[f["period_key"]]["fiscal_quarter"] == "FY2027 Q1"]
+        cloud_fy25 = [f for f in fy25 if f["product_code"] == "CLOUD"]
+
+        gross_fy25 = sum(float(f["gross_revenue"]) for f in fy25)
+        net_fy25 = sum(float(f["net_revenue"]) for f in fy25)
+        gp_fy25 = sum(float(f["gross_profit"]) for f in fy25)
+        units_q2_fy25 = float(sum(int(f["units"]) for f in q2_fy25))
+        orders_fy25 = float(sum(int(f["order_count"]) for f in fy25))
+        margin_fy25_pct = round((gp_fy25 / gross_fy25) * 100.0, 4)
+        cloud_gross_fy25 = sum(float(f["gross_revenue"]) for f in cloud_fy25)
+        gross_q1_fy27 = sum(float(f["gross_revenue"]) for f in q1_fy27)
+
+        computed[("Q01", access_level)] = gross_fy25
+        computed[("Q02", access_level)] = gross_fy25
+        computed[("Q03", access_level)] = net_fy25
+        computed[("Q04", access_level)] = units_q2_fy25
+        computed[("Q05", access_level)] = margin_fy25_pct
+        computed[("Q06", access_level)] = orders_fy25
+        computed[("Q07", access_level)] = cloud_gross_fy25
+        computed[("Q08", access_level)] = gross_q1_fy27
+        computed[("Q09", access_level)] = sev1_fy25
+        computed[("Q10", access_level)] = mttr_fy25
+
+    return computed
 
 
 def verify_seed(tables_dir: Path = TABLES_DIR, golden_path: Path = DEFAULT_GOLDEN) -> list[str]:
@@ -201,25 +94,33 @@ def verify_seed(tables_dir: Path = TABLES_DIR, golden_path: Path = DEFAULT_GOLDE
     for filename in TABLE_FILES:
         if not (tables_dir / filename).is_file():
             errors.append(f"Missing table CSV: {tables_dir / filename}")
+    if not golden_path.is_file():
+        errors.append(f"Missing golden CSV: {golden_path}")
     if errors:
         return errors
 
     computed = compute_aggregates(tables_dir)
-    questions = _load_golden_questions(golden_path)
-    for qid, actual in sorted(computed.items()):
-        q = questions.get(qid)
-        if q is None:
-            errors.append(f"{qid}: missing from {golden_path}")
+    golden_rows = _load_golden_rows(golden_path)
+    for key, actual in sorted(computed.items()):
+        row = golden_rows.get(key)
+        if row is None:
+            errors.append(f"{key[0]} ({key[1]}): missing from {golden_path}")
             continue
-        expected = q.get("expected")
-        if expected is None:
-            errors.append(f"{qid}: expected scalar value is null in {golden_path}")
+        raw_expected = (row.get("expected_value") or "").strip()
+        if not raw_expected:
+            errors.append(f"{key[0]} ({key[1]}): expected_value is empty in {golden_path}")
             continue
-        rel_tol = float(q.get("tolerance", 0.005) or 0.0)
-        abs_tol = float(q.get("abs_tol", 0.0) or 0.0)
-        allowed = max(abs_tol, rel_tol * abs(float(expected)), 1e-6)
-        if abs(float(actual) - float(expected)) > allowed:
-            errors.append(f"{qid}: CSV aggregate {actual} != golden expected {expected} (tol={allowed})")
+        expected = float(raw_expected)
+        rel_tol = float(row.get("rel_tol") or 0.0)
+        abs_tol = float(row.get("abs_tol") or 0.0)
+        allowed = max(abs_tol, rel_tol * abs(expected), 1e-6)
+        if abs(actual - expected) > allowed:
+            errors.append(
+                f"{key[0]} ({key[1]}): CSV aggregate {actual} != golden expected {expected} (tol={allowed})"
+            )
+    extra_keys = sorted(set(golden_rows) - set(computed))
+    for key in extra_keys:
+        errors.append(f"{key[0]} ({key[1]}): present in {golden_path} but not verified by compute_aggregates()")
     return errors
 
 
@@ -235,8 +136,9 @@ def export_seed(out_dir: Path, tables_dir: Path = TABLES_DIR) -> Path:
         digest = hashlib.sha256(dst.read_bytes()).hexdigest()
         manifest_entries.append({"table": dst.stem, "file": f"tables/{filename}", "rows": len(rows), "sha256": digest})
     manifest = {
-        "suite": "contoso-fabric-iq",
-        "version": 2,
+        "suite": "contoso-work-iq-eval",
+        "version": 3,
+        "rls_roles": ["FullAccess", "EMEA"],
         "tables": manifest_entries,
     }
     manifest_path = out_dir / "manifest.json"
@@ -246,8 +148,12 @@ def export_seed(out_dir: Path, tables_dir: Path = TABLES_DIR) -> Path:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--verify", action="store_true", help="Verify CSV aggregates match data/golden/contoso.yaml")
-    parser.add_argument("--golden", type=Path, default=DEFAULT_GOLDEN, help="Path to contoso.yaml")
+    parser.add_argument(
+        "--verify",
+        action="store_true",
+        help="Verify CSV aggregates match evals/golden_questions.csv (full_access and emea)",
+    )
+    parser.add_argument("--golden", type=Path, default=DEFAULT_GOLDEN, help="Path to golden_questions.csv")
     parser.add_argument("--out-dir", type=Path, default=None, help="Export Lakehouse-ready CSV folder and manifest")
     args = parser.parse_args(argv)
 
@@ -261,7 +167,9 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"ERROR: {err}", file=sys.stderr)
             return 1
         computed = compute_aggregates(TABLES_DIR)
-        print(f"Verified {len(computed)} scalar KPI aggregates against {args.golden.name} (0 mismatches).")
+        print(
+            f"Verified {len(computed)} KPI aggregates (full_access + emea) against {args.golden.name} (0 mismatches)."
+        )
 
     if args.out_dir is not None:
         manifest_path = export_seed(args.out_dir.resolve(), TABLES_DIR)

@@ -1,0 +1,12 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "Lakehouse",
+    "displayName": "eval_lh",
+    "description": "Work IQ Copilot evaluation lakehouse (Files: golden/, datasets/, runs/; Delta tables: eval_expected, eval_runs, eval_items, eval_scores)."
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "<eval-lh-logical-id>"
+  }
+}

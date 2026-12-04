@@ -1,0 +1,34 @@
+// Optional Fabric Workspace Monitoring DAX trace query per test account.
+// Run against the Workspace Monitoring Eventhouse (table: SemanticModelLogs).
+//
+// Tip: Run `wiqd agent eval` with `--concurrency 1` (or set CONCURRENCY = 1 in
+// notebooks/run_eval.ipynb) when you need clean, non-overlapping per-prompt
+// time windows to pair each agent answer with the exact DAX executed.
+//
+// Proves two things:
+//   1. Routing: which semantic model answered (certified Contoso model vs Sales Sandbox).
+//   2. RLS identity: ExecutingUser matches the signed-in Contoso test account.
+
+let testUser = "tester.emea@contoso.com";
+let windowStart = datetime(2026-12-03T15:00:00Z);
+let windowEnd = datetime(2026-12-03T16:00:00Z);
+
+SemanticModelLogs
+| where Timestamp between (windowStart .. windowEnd)
+| where ExecutingUser =~ testUser
+| where OperationName == "QueryEnd"
+| where isnotempty(EventText)
+| extend
+    SemanticModelName = tostring(ItemName),
+    CpuTimeMs = todouble(column_ifexists("CpuTimeMs", 0)),
+    StatusCode = tostring(column_ifexists("StatusCode", ""))
+| project
+    Timestamp,
+    SemanticModelName,
+    OperationName,
+    DurationMs,
+    CpuTimeMs,
+    StatusCode,
+    ExecutingUser,
+    EventText
+| order by Timestamp asc

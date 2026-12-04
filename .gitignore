@@ -1,33 +1,32 @@
-# Settings and secrets
+# Local Copilot scratch & private artifacts
+.copilot/
+
+# Settings, secrets, and local eval runs
 .env
 .env.*
-!.env.example
+env/.env.*
+!env/.env.dev.example
+app/rayfin/.env
+app/rayfin/.env.*
 .cache/
-
-# Run output (keep the bundled sample data and test/calibration JSONL fixtures)
+.evals/
 runs/
-*.jsonl
-!tests/**/*.jsonl
-!data/**/*.jsonl
-!samples/**/*.jsonl
-!src/cfeval/resources/**/*.jsonl
 
 # Python
 __pycache__/
 *.py[cod]
 *.egg-info/
-.coverage
-coverage.xml
 build/
 dist/
 .venv/
 venv/
 .ipynb_checkpoints/
 
-# Node
+# Node / Rayfin
 node_modules/
-app/standalone/dist/
-app/standalone/dist-smoke/
+app/dist/
+app/rayfin/.temp/
+*.tsbuildinfo
 
 # OS / editors
 .DS_Store

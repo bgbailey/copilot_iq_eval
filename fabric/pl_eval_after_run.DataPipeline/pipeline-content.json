@@ -1,0 +1,53 @@
+{
+  "properties": {
+    "description": "Post-run Microsoft Fabric pipeline for Work IQ Copilot evaluations: ingests JSON results into eval_lh Delta tables, verifies completeness, and computes Wilson CIs, pass^k, and McNemar comparison.",
+    "activities": [
+      {
+        "name": "Run_nb_after_run",
+        "type": "TridentNotebook",
+        "dependsOn": [],
+        "policy": {
+          "timeout": "0.02:00:00",
+          "retry": 0,
+          "retryIntervalInSeconds": 30,
+          "secureOutput": false,
+          "secureInput": false
+        },
+        "typeProperties": {
+          "workspaceId": "<workspace-id>",
+          "notebookId": "<nb-after-run-id>",
+          "parameters": {
+            "run_id": {
+              "value": {
+                "value": "@pipeline().parameters.run_id",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "baseline_run_id": {
+              "value": {
+                "value": "@pipeline().parameters.baseline_run_id",
+                "type": "Expression"
+              },
+              "type": "string"
+            }
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "run_id": {
+        "type": "string",
+        "defaultValue": "run-baseline-001"
+      },
+      "baseline_run_id": {
+        "type": "string",
+        "defaultValue": ""
+      }
+    },
+    "annotations": [
+      "copilot_iq_eval",
+      "m6"
+    ]
+  }
+}

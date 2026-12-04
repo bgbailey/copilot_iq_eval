@@ -1,41 +1,28 @@
-# Contoso Fabric IQ Sample Seed Kit
+# Contoso Fabric Semantic Model Seed Kit
 
-This directory contains a deterministic, 100% synthetic Contoso star-schema dataset (`@contoso.com`) whose aggregates match `data/golden/contoso.yaml` (`Q01`–`Q42`) and `data/golden/contoso-smoke.yaml` (`Q01`–`Q08`).
+![Evaluate a Copilot agent with Work IQ Dev Tools, orchestrated in Microsoft Fabric](../../docs/architecture/architecture.png)
+
+This directory contains a deterministic, 100% synthetic Contoso star-schema dataset (`@contoso.com`) whose aggregates match `evals/golden_questions.csv` (`Q01`–`Q10`) for both `full_access` and `emea` row-level security (RLS) roles.
 
 ## Contents
 
 | Path | Description |
 |---|---|
-| `tables/dim_region.csv` | Four commercial regions (`NA`, `EMEA`, `APAC`, `LATAM`), annual FY25 quotas, ending headcount (`380`), warehouse hub codes, and stockout alert flags. |
+| `tables/dim_region.csv` | Four commercial regions (`NA` / `North America`, `EMEA`, `APAC`, `LATAM`), annual FY25 quotas, ending headcount (`380` total; `110` EMEA), warehouse hub codes, and stockout alert flags. |
 | `tables/dim_product.csv` | Four product categories (`Cloud Platform`, `Analytics Suite`, `Connected Devices`, `Advisory Services`) and target margin percentages. |
 | `tables/dim_date.csv` | Fiscal quarters (`FY2024 Q1`–`Q4`, `FY2025 Q1`–`Q4`, `FY2027 Q1`) with operational KPIs (`Sev1 Incidents = 312`, `MTTR = 6.4h`, `Inventory Days = 38.5`, `OTIF = 96.4%`, `Open Backlog`). |
-| `tables/fact_sales_summary.csv` | Quarterly × regional × product revenue, discount, return, net-revenue, gross-profit, unit, and order-count facts. |
-| `seed_contoso.py` | Pure Python stdlib script to verify CSV totals against `data/golden/contoso.yaml` (`--verify`) or stage a Lakehouse-ready bundle (`--out-dir`). |
-| `transcript_sample.jsonl` | Pre-captured 8-turn (`Q01`–`Q08`) synthetic transcript for zero-tenant scoring via `transcript-import`. |
+| `tables/fact_sales_summary.csv` | Quarterly × regional × product gross revenue, discounts, returns, net revenue, gross profit, units, and order counts. |
+| `seed_contoso.py` | Pure Python stdlib script to verify CSV totals against `evals/golden_questions.csv` (`--verify`) or export a Lakehouse-ready CSV bundle (`--out-dir`). |
 
-## Option A: Run Offline with Zero Tenant Setup (60 Seconds)
+## Verify Synthetic Aggregates Locally
 
-1. **Verify synthetic star-schema integrity** against `data/golden/contoso.yaml`:
+Confirm that all 20 rows in `evals/golden_questions.csv` (`Q01`–`Q10` across `full_access` and `emea`) and every row-level accounting invariant (`net_revenue = gross_revenue - discounts - returns`) match the CSV tables:
 
-   ```powershell
-   python samples/contoso/seed_contoso.py --verify
-   ```
+```powershell
+python samples/contoso/seed_contoso.py --verify
+```
 
-2. **Score the pre-captured transcript** without Azure, Graph, or Fabric credentials:
-
-   ```powershell
-   python -m cfeval run --target transcript-import --transcript samples/contoso/transcript_sample.jsonl --golden data/golden/contoso-smoke.yaml --no-publish
-   ```
-
-3. **Run the simulated tenant** across all 42 cases:
-
-   ```powershell
-   python -m cfeval run --mock --golden data/golden/contoso.yaml --no-publish
-   ```
-
-## Option B: Seed into a Demo-Tenant Fabric Lakehouse and Semantic Model
-
-If you want to exercise live Copilot Chat + Workspace Monitoring against synthetic Contoso data rather than your own business models:
+## Seed into a Demo-Tenant Fabric Lakehouse and Semantic Model
 
 1. **Export a Lakehouse staging folder** with a checksum manifest:
 
@@ -43,19 +30,30 @@ If you want to exercise live Copilot Chat + Workspace Monitoring against synthet
    python samples/contoso/seed_contoso.py --out-dir build/contoso-lakehouse-seed
    ```
 
-2. **Upload CSVs to a Fabric Lakehouse**:
-   - In your demo-tenant workspace, open an existing Lakehouse (preserve existing workspaces; never delete workspaces during teardown).
-   - Upload the four CSV files from `build/contoso-lakehouse-seed/tables/` to `Files/contoso_seed/` and use **Load to Tables** (`dim_region`, `dim_product`, `dim_date`, `fact_sales_summary`).
+2. **Load CSVs into your model-workspace Lakehouse** (keep `eval_lh` and the Rayfin scorecard in a separate reviewer-only workspace):
+   - In your demo-tenant workspace, preserve existing workspaces (never delete workspaces; pause capacities when idle).
+   - Upload the four CSV files from `build/contoso-lakehouse-seed/tables/` to `Files/contoso_seed/` and load them as Delta tables (`dim_region`, `dim_product`, `dim_date`, `fact_sales_summary`).
 
-3. **Create relationships and core DAX measures** in the semantic model:
-   - Join `fact_sales_summary[period_key]` → `dim_date[period_key]`, `fact_sales_summary[region_code]` → `dim_region[region_code]`, and `fact_sales_summary[product_code]` → `dim_product[product_code]`.
-   - Add core measures matching `contoso.yaml`:
-     - `Gross Revenue = SUM(fact_sales_summary[gross_revenue])` (`$12,840,000` in `FY2025`)
-     - `Net Revenue = SUM(fact_sales_summary[net_revenue])` (`$11,950,000` in `FY2025`)
-     - `Gross Margin % = DIVIDE(SUM(fact_sales_summary[gross_profit]), [Gross Revenue])` (`41.6%` in `FY2025`)
-     - `Units = SUM(fact_sales_summary[units])` (`48,210` in `FY2025 Q2`)
-     - `Product Returns = SUM(fact_sales_summary[returns])` (`$320,000` in `FY2025`)
-     - `Discounts = SUM(fact_sales_summary[discounts])` (`$570,000` in `FY2025`)
-     - `Order Count = SUM(fact_sales_summary[order_count])` (`6,420` in `FY2025`, `AOV = $2,000`)
+3. **Create the `Contoso Sales` semantic model with exact table, column, and measure names** matching `evals/golden_questions.csv`:
+   - Table & column display names (rename from raw CSV table/column names so `evals/golden_questions.csv` DAX binds cleanly):
+     - `dim_date` → **`Date`** with columns **`Fiscal Year`** (`fiscal_year`), **`Fiscal Quarter`** (`fiscal_quarter`), `sev1_incidents`, `mttr_hours`
+     - `dim_region` → **`Region`** with column **`Region`** (`region_code` / `"EMEA"`)
+     - `dim_product` → **`Product`** with column **`Category`** (`category`)
+     - `fact_sales_summary` → **`Sales`**, related to `'Date'[period_key]`, `'Region'[region_code]`, and `'Product'[product_code]`
+   - Core measures matching `evals/golden_questions.csv`:
+     - `Gross Revenue = SUM(Sales[gross_revenue])` (`$12,840,000` global / `$3,780,000` EMEA in `FY2025`)
+     - `Net Revenue = SUM(Sales[net_revenue])` (`$11,950,000` global / `$3,518,000` EMEA in `FY2025`)
+     - `Gross Margin % = DIVIDE(SUM(Sales[gross_profit]), [Gross Revenue])` (`41.6%` global / `42.0%` EMEA in `FY2025`)
+     - `Units = SUM(Sales[units])` (`48,210` global / `14,262` EMEA in `FY2025 Q2`)
+     - `Orders = SUM(Sales[order_count])` (`6,420` global / `1,890` EMEA in `FY2025`)
+     - `Avg Order Value = DIVIDE([Gross Revenue], [Orders])` (`$2,000` in `FY2025`)
+     - `Sev1 Incidents = SUM('Date'[sev1_incidents])` (`312` in `FY2025`)
+     - `MTTR Hours = AVERAGE('Date'[mttr_hours])` (`6.4` in `FY2025`)
 
-4. **Optional decoy model**: publish a stale copy named `Sales Sandbox` (for example filtered or scaled to FY2024 figures) in a monitored workspace accessible to `eval.tester@contoso.com` so decoy-avoidance gates are exercised end to end.
+4. **Configure Row-Level Security (RLS) roles**:
+   - **Static demo roles** (used in Stage 0–4):
+     - `FullAccess` — no filter on `'Region'` (assign `tester.full@contoso.com`).
+     - `EMEA` — table filter `'Region'[Region] = "EMEA"` (assign `tester.emea@contoso.com`).
+   - **Optional dynamic pattern (`AllRegions` / `RegionScope`)**: map `USERPRINCIPALNAME()` against a bridge table of `(UserPrincipalName, RegionCode)` so `AllRegions` members see every region and `RegionScope` members see only their assigned region without duplicating static roles.
+
+5. **Optional decoy model (Stage 5)**: publish an uncertified stale copy named `Sales Sandbox` (for example containing FY2024 or stale Q3 figures) accessible to the test accounts so decoy-avoidance (`forbidden_terms`) and Prep data for AI improvements can be compared before and after tuning.

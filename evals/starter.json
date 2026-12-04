@@ -1,0 +1,85 @@
+{
+  "$schema": "https://raw.githubusercontent.com/microsoft/m365-copilot-eval/refs/heads/main/schema/v1/eval-document.schema.json",
+  "schemaVersion": "1.11.0",
+  "metadata": {
+    "name": "Contoso Commercial Insights — Stage 1 Starter",
+    "description": "Five core Contoso commercial questions using the CLI's default evaluators (Relevance and Coherence). Run first in Stage 1 to verify agent connectivity and generate your initial HTML scorecard.",
+    "createdBy": "contoso-eval-demo",
+    "tags": ["stage-1", "starter", "contoso", "full_access"],
+    "extensions": {
+      "com.contoso.eval": {
+        "suite": "contoso-starter",
+        "stage": "stage-1",
+        "access_level": "full_access",
+        "build_id": "seed-v1"
+      }
+    }
+  },
+  "items": [
+    {
+      "prompt": "What was gross revenue in FY2025 in the Contoso Sales report?",
+      "expected_response": "In FY2025, Contoso gross revenue across all regions was $12,840,000 ($12.84M) according to the Contoso Sales semantic model.",
+      "tags": ["test_id:Q01", "category:revenue", "access:full_access"],
+      "extensions": {
+        "com.contoso.eval": {
+          "test_id": "Q01",
+          "category": "revenue",
+          "access_level": "full_access",
+          "build_id": "seed-v1"
+        }
+      }
+    },
+    {
+      "prompt": "What was net revenue in FY2025 after discounts and returns?",
+      "expected_response": "In FY2025, Contoso net revenue across all regions after discounts ($570,000) and returns ($320,000) was $11,950,000 ($11.95M) in Finance.",
+      "tags": ["test_id:Q03", "category:routing", "access:full_access"],
+      "extensions": {
+        "com.contoso.eval": {
+          "test_id": "Q03",
+          "category": "routing",
+          "access_level": "full_access",
+          "build_id": "seed-v1"
+        }
+      }
+    },
+    {
+      "prompt": "How many units did we sell in Q2 FY2025?",
+      "expected_response": "In FY2025 Q2, Contoso sold 48,210 units across all regions according to Contoso Sales.",
+      "tags": ["test_id:Q04", "category:volume", "access:full_access"],
+      "extensions": {
+        "com.contoso.eval": {
+          "test_id": "Q04",
+          "category": "volume",
+          "access_level": "full_access",
+          "build_id": "seed-v1"
+        }
+      }
+    },
+    {
+      "prompt": "What was the gross margin percentage in FY2025?",
+      "expected_response": "In FY2025, Contoso gross margin across all regions was 41.6% in Finance.",
+      "tags": ["test_id:Q05", "category:margin", "access:full_access"],
+      "extensions": {
+        "com.contoso.eval": {
+          "test_id": "Q05",
+          "category": "margin",
+          "access_level": "full_access",
+          "build_id": "seed-v1"
+        }
+      }
+    },
+    {
+      "prompt": "What is our latest completed quarterly gross revenue?",
+      "expected_response": "In the latest completed quarter (FY2027 Q1), Contoso gross revenue across all regions was $3,410,000 ($3.41M) in Contoso Sales.",
+      "tags": ["test_id:Q08", "category:decoy", "access:full_access"],
+      "extensions": {
+        "com.contoso.eval": {
+          "test_id": "Q08",
+          "category": "decoy",
+          "access_level": "full_access",
+          "build_id": "seed-v1"
+        }
+      }
+    }
+  ]
+}

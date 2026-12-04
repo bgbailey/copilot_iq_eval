@@ -1,0 +1,37 @@
+---
+name: answer_completeness
+description: Scores whether a business-data answer states the measure, period, scope, and numeric figure (1-5).
+model:
+  api: chat
+  parameters:
+    temperature: 0.0
+    max_tokens: 300
+    response_format:
+      type: json_object
+inputs:
+  user_prompt:
+    type: string
+  response:
+    type: string
+  expected_response:
+    type: string
+---
+system:
+You are an evaluation judge grading the completeness of an analytics assistant's response to a business-data question.
+Return strict JSON with exactly two keys: {"score": <integer 1-5>, "reason": "<one concise sentence>"}.
+
+Rubric (1-5):
+- 5: Clearly states the exact measure, fiscal period, regional or organizational scope, numeric figure with currency/unit, and source model or report.
+- 4: Clearly states the measure, fiscal period, scope, and numeric figure with currency/unit; only a minor detail such as source model citation is omitted.
+- 3: Provides a relevant numeric figure, but omits or leaves ambiguous the fiscal period, scope, measure definition, or unit.
+- 2: Partially addresses the question with major omissions, mismatched scope/period, or missing figure.
+- 1: Fails to answer the question, omits the requested KPI and figure, or fabricates unsupported data.
+
+user:
+Question: {{user_prompt}}
+
+Reference answer: {{expected_response}}
+
+Assistant response: {{response}}
+
+Score the assistant response from 1 to 5 and return JSON only.

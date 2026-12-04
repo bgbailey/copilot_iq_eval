@@ -2,32 +2,30 @@
 
 ## What this repository is
 
-`copilot_iq_eval` (`cfeval`) is an open accelerator that evaluates answers from Microsoft 365 Copilot Chat, Fabric IQ semantic models, Work IQ workplace content, and other agents to business-data questions. A Python harness (`src/cfeval`) asks a golden set of test cases through a pluggable `Target`, collects evidence (citations, Fabric Workspace Monitoring `SemanticModelLogs` query traces, MCP tool traces), scores each answer with deterministic assertions and an optional calibrated judge, and writes local JSONL plus optional Fabric Eventhouse telemetry. `app/` is an optional scorecard for Microsoft Fabric and local preview.
+`copilot_iq_eval` is a teaching accelerator showing how to evaluate a deployed Microsoft 365 Copilot declarative agent over a Microsoft Fabric semantic model using **Work IQ Dev Tools** (`wiqd agent eval`), the **Microsoft 365 Copilot Evaluations CLI** (`@microsoft/m365-copilot-eval`), **Microsoft Foundry** judges, and **Microsoft Fabric** orchestration (one Lakehouse, two notebooks, one Data Pipeline, and a **Fabric Apps / Rayfin** scorecard).
+
+The earlier `cfeval` Python harness (M0–M5) is archived at git tag [`v0.3-cfeval`](https://github.com/bgbailey/copilot_iq_eval/releases/tag/v0.3-cfeval).
 
 ## Layout
 
-- `src/cfeval/` — the Python 3.10+ harness (`cfeval` CLI). `scorers.py` and `stats.py` are standard-library only.
-- `src/cfeval/schema.py` — the single source of truth for the seven telemetry tables (`EvalRun`, `EvalQuestion`, `EvalAsk`, `FabricIqQuery`, `EvalScore`, `EvalResult`, `EvalEvent`).
-- `src/cfeval/targets/` — pluggable targets (`copilot-chat`, `transcript-import` / `import`, `mcp-agent`, `fabric-data-agent`) and `cfeval.targets` entry-point discovery.
-- `tests/` — `unit/`, `contract/`, `e2e_offline/`, `data/` (live tests carry `@pytest.mark.live` and are skipped unless `CFEVAL_LIVE=1`).
-- `data/golden/` & `samples/` — synthetic Contoso test sets (`@contoso.com`), star-schema CSVs, and Work IQ documents.
-- `config/` — gate policy (`gates.yaml`), personas, and public wording denylist (`wording-denylist.txt`).
-- `app/overlay/` — shared React/TypeScript scorecard source. `app/standalone/` — offline Vite preview and `node --test` suites. `app/connectors/evals/` — generated connector entities.
-- `docs/` — Diátaxis documentation (`get-started/`, `concepts/`, `how-to/`, `reference/`, `responsible-use/`, `decisions/`, `validation/`). `docs/PLAN.md` records the engineering plan and Microsoft Learn references.
+- `agent/` — versioned declarative agent instructions (`instructions.md`).
+- `env/` — environment template (`env/.env.dev.example`; never commit `.env.*.user`).
+- `evals/` — starter dataset (`starter.json`), source golden questions (`golden_questions.csv`), and generated per-access-level / judged v1 (`1.11.0`) JSON datasets.
+- `custom-evaluators/` — small code-only evaluators (`numeric_match`, `forbidden_terms`) and LLM rubric (`answer_completeness`).
+- `notebooks/` — workstation orchestration notebook (`run_eval.ipynb`).
+- `fabric/` — sanitized Microsoft Fabric item definitions (`eval_lh`, `nb_build_datasets`, `nb_after_run`, `pl_eval_after_run`).
+- `kql/` — optional Workspace Monitoring DAX trace query (`dax_by_test_account.kql`).
+- `samples/` — synthetic Contoso star-schema CSVs (`samples/contoso/`) and scrubbed sample results (`samples/results.sample.json`).
+- `app/` — standard Microsoft Fabric Apps (`@microsoft/rayfin`) scorecard & reviewer notes project.
+- `docs/` — six-stage walkthrough (`stage-0-deploy.md` through `stage-5-improve-and-compare.md`), `reference.md`, `PLAN-M6-work-iq-demo.md`, and architecture diagrams (`docs/architecture/`).
 
-## Rules
+## Rules (M6 — Teaching Repository, D14 / D25 / D27)
 
-1. **Offline only.** Never call Microsoft Graph, Fabric, Power BI, or Microsoft Foundry from tests, CI, or an agent session. Use `--mock`, deterministic fakes, and synthetic fixtures.
-2. **Do not invent service contracts.** If a field, endpoint, or permission is not in the repository or in a source listed in `docs/PLAN.md` Section 12 (`docs/reference/platform-status.md`), add `TODO(verify-live)`, add a skipped `@pytest.mark.live` test, and state the assumption in the pull request.
-3. **Evidence integrity.** `ERROR` and `INCONCLUSIVE` never become `PASS`. Never replace a missing remote score with a local one. Never use the expected value to choose which number to extract from an answer, and never treat Copilot's follow-up explanation (`Why`) as routing proof (`RoutingEvidence`: `engine+citations`, `engine-only`, `tool_call`, `citations-only`, `unverified`).
-4. **Every behaviour change comes with tests.** Scoring changes also add rows to `tests/data/value_cases.jsonl` (or corresponding unit/contract fixtures).
-5. **Standard-library scorers.** `src/cfeval/scorers.py` (`< 256 KB`) and `src/cfeval/stats.py` stay standard-library only so Foundry Evaluations can bundle `scorers.py` as a custom code evaluator.
-6. **Lazy optional SDK imports.** Import optional SDKs (`msal`, `azure-kusto-data`, `azure-kusto-ingest`, `openai`, `azure-identity`, `azure-ai-projects`, `fabric-data-agent-sdk`) lazily inside functions.
-7. **Explicit identity & non-destructive Fabric operations.** Live commands bind explicitly to `CFEVAL_TENANT_ID`, `CFEVAL_OPERATOR_UPN`, and `CFEVAL_TEST_USER_UPN` (`runtime.py`, `auth.py`)—never fall back to `DefaultAzureCredential` or ambient CLI profiles (use an isolated `CFEVAL_AZURE_CONFIG_DIR`). Setup commands use `.create-merge`, `.create-or-alter`, and `shortcutConflictPolicy=Abort`; never delete workspaces, databases, lakehouses, or semantic models. Keep the three Fabric GUIDs distinct: `EVENTHOUSE_DATABASE_ID` (KQL DB item ID; `EVENTHOUSE_DATABASE` is its engine `databaseName`), `LAKEHOUSE_ID` (for OneLake shortcuts), and `SQL_ENDPOINT_ID` (`properties.sqlEndpointProperties.id`, used by `cfeval sync-sql` and `npx rayfin connector add --item-id`).
-8. **Regenerate derived contracts.** After a `src/cfeval/schema.py`, CLI, or config change, regenerate `kql/setup.kql`, `app/overlay/src/eval/generated/contract.ts`, `app/connectors/evals/*.ts`, and `docs/reference/*.md` in the same change.
-9. **Additive telemetry schema.** Add new nullable/defaulted columns only; do not rename or retype existing columns.
-10. **Synthetic public hygiene & focused PRs.** Use Contoso names (`@contoso.com`) only; never commit tenant IDs, workspace/item GUIDs, UPNs, secrets, or real answers. Describe environments as `"demo tenant"` and `"demo Azure subscription"`. Run `python tools/check_public_wording.py` before finishing. Keep changes focused to one work item per pull request.
+1. **Direct supported CLI only (D14).** Call `wiqd agent eval` (primary) or pinned `npx -y --package @microsoft/m365-copilot-eval@latest runevals` (alternative) directly from the terminal or workstation notebook. Do **not** build a Python wrapper package, target abstraction, or subprocess framework around the Evaluations CLI.
+2. **Never read the CLI's private token cache (D25).** Never open, decrypt, or parse `~/.m365-copilot-agent-evals/token_cache.bin` or any MSAL cache belonging to another tool. Pass `--account <upn>` to select the intended signed-in test account and verify effective RLS behavior with least-privileged accounts.
+3. **Teaching repo footprint (D25).** Do **not** add test suites (`tests/`), GitHub Actions workflows (`.github/workflows/`), Dependabot configs, pre-commit configs, linters, Makefiles, devcontainers, or Python packages (`src/`, `pyproject.toml`). Keep every file concise and prefer docs and notebooks over custom code.
+4. **Valid v1 dataset schema (`1.11.0`).** Emit schema-valid `SingleTurnEvaluation` items (`additionalProperties: false` — never put `testId` or `category` at item top level). Put stable join keys (`test_id`, `category`, `access_level`, `build_id`) in `items[].extensions["com.contoso.eval"]` and grouping labels in `items[].tags`.
+5. **Non-destructive Fabric operations (D27).** Build Fabric items following the latest [`microsoft/skills-for-fabric`](https://github.com/microsoft/skills-for-fabric) guidance (`semantic-model-authoring`, `spark-cli`, `git-integration-operations-cli`, `eventhouse-cli`, `e2e-fabric-cost-estimation`). Never delete Fabric workspaces or empty existing workspace contents; control costs with bounded capacity leases and pause capacities when idle.
+6. **Synthetic public hygiene (D25).** Use Contoso names (`@contoso.com`) only and refer to environments as `"demo tenant"` and `"demo Azure subscription"`. Never commit tenant IDs, subscription IDs, workspace/item GUIDs, personal UPNs, tokens, secrets, real customer answers, or `.env.*.user` files.
+7. **Diagrams on every doc page (D25).** Every Markdown documentation page embeds one of the official-icon diagrams under `docs/architecture/` (`architecture.png`, `demo-stages.png`, `evaluation-loop.png`). Keep `README.md` in solution-accelerator format without a quickstart section or documentation map.
 
-## Before you open a pull request
-
-Run the commands in `AGENTS.md` and paste the summary lines into the pull request. State what you could not verify offline.

@@ -1,0 +1,14 @@
+{
+  "defaultSchema": "dbo",
+  "tables": [
+    "eval_expected",
+    "eval_runs",
+    "eval_items",
+    "eval_scores"
+  ],
+  "filesFolders": [
+    "Files/golden",
+    "Files/datasets",
+    "Files/runs"
+  ]
+}

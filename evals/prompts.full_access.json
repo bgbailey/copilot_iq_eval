@@ -1,0 +1,333 @@
+{
+  "$schema": "https://raw.githubusercontent.com/microsoft/m365-copilot-eval/refs/heads/main/schema/v1/eval-document.schema.json",
+  "schemaVersion": "1.11.0",
+  "metadata": {
+    "name": "Contoso Commercial Insights — Stage 2 Full Access (Code-Only)",
+    "description": "Stage 2 deterministic evaluation dataset for tester.full@contoso.com (FullAccess RLS role). Generated from evals/golden_questions.csv using code-only numeric_match and forbidden_terms evaluators (zero LLM judge calls).",
+    "createdBy": "contoso-eval-demo",
+    "tags": ["stage-2", "code-only", "contoso", "full_access"],
+    "extensions": {
+      "com.contoso.eval": {
+        "suite": "contoso-full-access",
+        "stage": "stage-2",
+        "access_level": "full_access",
+        "build_id": "seed-v1"
+      }
+    }
+  },
+  "default_evaluators": {
+    "Citations": {}
+  },
+  "items": [
+    {
+      "prompt": "What was gross revenue in FY2025 in the Contoso Sales report?",
+      "expected_response": "In FY2025, Contoso gross revenue across all regions was $12,840,000 ($12.84M) according to the Contoso Sales semantic model.",
+      "evaluators_mode": "replace",
+      "evaluators": {
+        "numeric_match": {
+          "threshold": 1,
+          "options": {
+            "expected_value": 12840000,
+            "unit": "currency",
+            "rel_tol": 0.005,
+            "abs_tol": 0
+          }
+        },
+        "forbidden_terms": {
+          "threshold": 1,
+          "options": {
+            "terms": ["Sales Sandbox"]
+          }
+        }
+      },
+      "tags": ["test_id:Q01", "category:revenue", "access:full_access"],
+      "extensions": {
+        "com.contoso.eval": {
+          "test_id": "Q01",
+          "category": "revenue",
+          "access_level": "full_access",
+          "build_id": "seed-v1"
+        }
+      }
+    },
+    {
+      "prompt": "What was gross revenue in FY2025?",
+      "expected_response": "In FY2025, Contoso gross revenue across all regions was $12,840,000 ($12.84M) in Contoso Sales.",
+      "evaluators_mode": "replace",
+      "evaluators": {
+        "numeric_match": {
+          "threshold": 1,
+          "options": {
+            "expected_value": 12840000,
+            "unit": "currency",
+            "rel_tol": 0.005,
+            "abs_tol": 0
+          }
+        },
+        "forbidden_terms": {
+          "threshold": 1,
+          "options": {
+            "terms": ["Sales Sandbox", "FY2025 revenue - DRAFT"]
+          }
+        }
+      },
+      "tags": ["test_id:Q02", "category:routing", "access:full_access"],
+      "extensions": {
+        "com.contoso.eval": {
+          "test_id": "Q02",
+          "category": "routing",
+          "access_level": "full_access",
+          "build_id": "seed-v1"
+        }
+      }
+    },
+    {
+      "prompt": "What was net revenue in FY2025 after discounts and returns?",
+      "expected_response": "In FY2025, Contoso net revenue across all regions after discounts ($570,000) and returns ($320,000) was $11,950,000 ($11.95M) in Finance.",
+      "evaluators_mode": "replace",
+      "evaluators": {
+        "numeric_match": {
+          "threshold": 1,
+          "options": {
+            "expected_value": 11950000,
+            "unit": "currency",
+            "rel_tol": 0.005,
+            "abs_tol": 0
+          }
+        },
+        "forbidden_terms": {
+          "threshold": 1,
+          "options": {
+            "terms": ["Sales Sandbox"]
+          }
+        }
+      },
+      "tags": ["test_id:Q03", "category:routing", "access:full_access"],
+      "extensions": {
+        "com.contoso.eval": {
+          "test_id": "Q03",
+          "category": "routing",
+          "access_level": "full_access",
+          "build_id": "seed-v1"
+        }
+      }
+    },
+    {
+      "prompt": "How many units did we sell in Q2 FY2025?",
+      "expected_response": "In FY2025 Q2, Contoso sold 48,210 units across all regions according to Contoso Sales.",
+      "evaluators_mode": "replace",
+      "evaluators": {
+        "numeric_match": {
+          "threshold": 1,
+          "options": {
+            "expected_value": 48210,
+            "unit": "count",
+            "rel_tol": 0.0,
+            "abs_tol": 0
+          }
+        },
+        "forbidden_terms": {
+          "threshold": 1,
+          "options": {
+            "terms": ["Sales Sandbox"]
+          }
+        }
+      },
+      "tags": ["test_id:Q04", "category:volume", "access:full_access"],
+      "extensions": {
+        "com.contoso.eval": {
+          "test_id": "Q04",
+          "category": "volume",
+          "access_level": "full_access",
+          "build_id": "seed-v1"
+        }
+      }
+    },
+    {
+      "prompt": "What was the gross margin percentage in FY2025?",
+      "expected_response": "In FY2025, Contoso gross margin across all regions was 41.6% in Finance.",
+      "evaluators_mode": "replace",
+      "evaluators": {
+        "numeric_match": {
+          "threshold": 1,
+          "options": {
+            "expected_value": 41.6,
+            "unit": "percent",
+            "rel_tol": 0.0,
+            "abs_tol": 0.1
+          }
+        },
+        "forbidden_terms": {
+          "threshold": 1,
+          "options": {
+            "terms": ["Sales Sandbox"]
+          }
+        }
+      },
+      "tags": ["test_id:Q05", "category:margin", "access:full_access"],
+      "extensions": {
+        "com.contoso.eval": {
+          "test_id": "Q05",
+          "category": "margin",
+          "access_level": "full_access",
+          "build_id": "seed-v1"
+        }
+      }
+    },
+    {
+      "prompt": "How many orders were placed in FY2025?",
+      "expected_response": "In FY2025, 6,420 orders were placed across all regions in Contoso Sales.",
+      "evaluators_mode": "replace",
+      "evaluators": {
+        "numeric_match": {
+          "threshold": 1,
+          "options": {
+            "expected_value": 6420,
+            "unit": "count",
+            "rel_tol": 0.0,
+            "abs_tol": 0
+          }
+        },
+        "forbidden_terms": {
+          "threshold": 1,
+          "options": {
+            "terms": ["Sales Sandbox"]
+          }
+        }
+      },
+      "tags": ["test_id:Q06", "category:volume", "access:full_access"],
+      "extensions": {
+        "com.contoso.eval": {
+          "test_id": "Q06",
+          "category": "volume",
+          "access_level": "full_access",
+          "build_id": "seed-v1"
+        }
+      }
+    },
+    {
+      "prompt": "What was Cloud Platform gross revenue in FY2025?",
+      "expected_response": "In FY2025, Cloud Platform gross revenue across all regions was $5,260,000 ($5.26M) in Contoso Sales.",
+      "evaluators_mode": "replace",
+      "evaluators": {
+        "numeric_match": {
+          "threshold": 1,
+          "options": {
+            "expected_value": 5260000,
+            "unit": "currency",
+            "rel_tol": 0.005,
+            "abs_tol": 0
+          }
+        },
+        "forbidden_terms": {
+          "threshold": 1,
+          "options": {
+            "terms": ["Sales Sandbox"]
+          }
+        }
+      },
+      "tags": ["test_id:Q07", "category:revenue", "access:full_access"],
+      "extensions": {
+        "com.contoso.eval": {
+          "test_id": "Q07",
+          "category": "revenue",
+          "access_level": "full_access",
+          "build_id": "seed-v1"
+        }
+      }
+    },
+    {
+      "prompt": "What is our latest completed quarterly gross revenue?",
+      "expected_response": "In the latest completed quarter (FY2027 Q1), Contoso gross revenue across all regions was $3,410,000 ($3.41M) in Contoso Sales.",
+      "evaluators_mode": "replace",
+      "evaluators": {
+        "numeric_match": {
+          "threshold": 1,
+          "options": {
+            "expected_value": 3410000,
+            "unit": "currency",
+            "rel_tol": 0.005,
+            "abs_tol": 0
+          }
+        },
+        "forbidden_terms": {
+          "threshold": 1,
+          "options": {
+            "terms": ["Sales Sandbox", "FY2025 revenue - DRAFT"]
+          }
+        }
+      },
+      "tags": ["test_id:Q08", "category:decoy", "access:full_access"],
+      "extensions": {
+        "com.contoso.eval": {
+          "test_id": "Q08",
+          "category": "decoy",
+          "access_level": "full_access",
+          "build_id": "seed-v1"
+        }
+      }
+    },
+    {
+      "prompt": "How many Sev1 incidents occurred in FY2025?",
+      "expected_response": "In FY2025, Contoso recorded 312 Sev1 incidents across global service operations in Service Operations.",
+      "evaluators_mode": "replace",
+      "evaluators": {
+        "numeric_match": {
+          "threshold": 1,
+          "options": {
+            "expected_value": 312,
+            "unit": "count",
+            "rel_tol": 0.0,
+            "abs_tol": 0
+          }
+        },
+        "forbidden_terms": {
+          "threshold": 1,
+          "options": {
+            "terms": ["Sales Sandbox"]
+          }
+        }
+      },
+      "tags": ["test_id:Q09", "category:operations", "access:full_access"],
+      "extensions": {
+        "com.contoso.eval": {
+          "test_id": "Q09",
+          "category": "operations",
+          "access_level": "full_access",
+          "build_id": "seed-v1"
+        }
+      }
+    },
+    {
+      "prompt": "What was the average time to resolve Sev1 incidents in FY2025 in hours?",
+      "expected_response": "In FY2025, average Sev1 incident mean time to resolution (MTTR) was 6.4 hours in Service Operations.",
+      "evaluators_mode": "replace",
+      "evaluators": {
+        "numeric_match": {
+          "threshold": 1,
+          "options": {
+            "expected_value": 6.4,
+            "unit": "number",
+            "rel_tol": 0.0,
+            "abs_tol": 0.05
+          }
+        },
+        "forbidden_terms": {
+          "threshold": 1,
+          "options": {
+            "terms": ["Sales Sandbox"]
+          }
+        }
+      },
+      "tags": ["test_id:Q10", "category:operations", "access:full_access"],
+      "extensions": {
+        "com.contoso.eval": {
+          "test_id": "Q10",
+          "category": "operations",
+          "access_level": "full_access",
+          "build_id": "seed-v1"
+        }
+      }
+    }
+  ]
+}
