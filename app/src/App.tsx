@@ -525,12 +525,11 @@ export default function App() {
     const has = (id: string) => runSummaries.some((r) => r.runId === id);
     const latest = runSummaries[0].runId;
     const multiRepeatRuns = runSummaries.filter((r) => r.repeats > 1);
-    const defaultCand = has('run-tuned-001')
-      ? 'run-tuned-001'
-      : multiRepeatRuns[0]?.runId ?? latest;
-    const defaultBase = has('run-baseline-001')
-      ? 'run-baseline-001'
-      : multiRepeatRuns[1]?.runId ?? runSummaries[1]?.runId ?? latest;
+    const defaultCand = multiRepeatRuns[0]?.runId ?? latest;
+    const defaultBase =
+      multiRepeatRuns[1]?.runId ??
+      runSummaries.find((r) => r.runId !== defaultCand)?.runId ??
+      latest;
 
     setCandidateRunId((prev) => (has(prev) ? prev : defaultCand));
     setBaselineRunId((prev) => (has(prev) ? prev : defaultBase));
@@ -619,7 +618,7 @@ export default function App() {
   const cgPillItems = useMemo(() => {
     return cgRunItems.filter((i) => {
       if (cgQuickPill === 'cross_iq') return i.question_profile === 'cross_iq';
-      if (cgQuickPill === 'emea_rls') return i.access_level === 'emea';
+      if (cgQuickPill === 'emea_rls') return i.access_level !== 'full_access';
       if (cgQuickPill === 'decoy_failure') {
         const hasFail = cgRunItems.some((x) => x.artifact_audit_status === 'fail');
         if (hasFail) return i.artifact_audit_status === 'fail';
@@ -1549,14 +1548,14 @@ export default function App() {
                   cgRunItems.length > 0 &&
                   !cgRunItems.some((x) => x.artifact_audit_status === 'fail') && (
                     <div className="sc-banner sc-banner-pass">
-                      <strong>Zero decoy or routing failures in {cgRunId}:</strong> showing certified routing/decoy test cohort (`Q02`, `Q03`, `Q08`, `Q12`, `Q13`).{' '}
-                      {runSummaries.some((r) => r.runId === 'run-baseline-001') && cgRunId !== 'run-baseline-001' && (
+                      <strong>Zero decoy or routing failures in {cgRunId}:</strong> showing certified routing/decoy test cohort (`Q02`, `Q03`, `Q08`, `Q11`, `Q12`, `Q13`).{' '}
+                      {baselineRunId && cgRunId !== baselineRunId && (
                         <button
                           type="button"
                           className="sc-btn sc-btn-sm"
-                          onClick={() => setCgRunId('run-baseline-001')}
+                          onClick={() => setCgRunId(baselineRunId)}
                         >
-                          Switch to run-baseline-001 to inspect decoy failures
+                          Switch to {baselineRunId} to inspect decoy failures
                         </button>
                       )}
                     </div>
