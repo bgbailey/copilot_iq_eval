@@ -1,0 +1,7 @@
+relationship answers_to_runs
+	fromColumn: answers.run_slice_id
+	toColumn: runs.run_slice_id
+
+relationship checks_to_answers
+	fromColumn: checks.answer_id
+	toColumn: answers.answer_id

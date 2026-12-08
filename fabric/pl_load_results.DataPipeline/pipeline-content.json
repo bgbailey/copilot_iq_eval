@@ -1,0 +1,76 @@
+{
+  "properties": {
+    "description": "Core Microsoft Fabric loader pipeline for Copilot evaluations: invokes nb_load_results to ingest <target>-<access>-r<repeat>.json, run_manifest.json, and gate.json into the 3 scalar Direct Lake tables (runs, answers, checks) with atomic committed_utc semantics.",
+    "activities": [
+      {
+        "name": "Run_nb_load_results",
+        "type": "TridentNotebook",
+        "dependsOn": [],
+        "policy": {
+          "timeout": "0.02:00:00",
+          "retry": 0,
+          "retryIntervalInSeconds": 30,
+          "secureOutput": false,
+          "secureInput": false
+        },
+        "typeProperties": {
+          "workspaceId": "<workspace-id>",
+          "notebookId": "<nb-load-results-id>",
+          "parameters": {
+            "run_id": {
+              "value": {
+                "value": "@pipeline().parameters.run_id",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "target_filter": {
+              "value": {
+                "value": "@pipeline().parameters.target_filter",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "build_id": {
+              "value": {
+                "value": "@pipeline().parameters.build_id",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "baseline_run_id": {
+              "value": {
+                "value": "@pipeline().parameters.baseline_run_id",
+                "type": "Expression"
+              },
+              "type": "string"
+            }
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "run_id": {
+        "type": "string",
+        "defaultValue": "run-baseline-001"
+      },
+      "target_filter": {
+        "type": "string",
+        "defaultValue": ""
+      },
+      "build_id": {
+        "type": "string",
+        "defaultValue": ""
+      },
+      "baseline_run_id": {
+        "type": "string",
+        "defaultValue": ""
+      }
+    },
+    "annotations": [
+      "copilot_iq_eval",
+      "v1.0",
+      "core"
+    ]
+  }
+}

@@ -8,27 +8,24 @@ Closes #
 
 ## How it was verified
 
-- [ ] `ruff check src tests tools`
-- [ ] `mypy src/cfeval`
-- [ ] `python -m pytest -m "not live" -q`
-- [ ] `python -m cfeval run --strict --mock --profile tuned --no-publish`
-- [ ] `python tools/check_public_wording.py` and `python tools/check_docs_links.py`
-- [ ] Generated files (`kql/setup.kql`, `app/overlay/src/eval/generated/contract.ts`, `app/connectors/evals/metadata.example.json`, `docs/reference/*.md`) verified up to date (`git diff --exit-code` clean)
-- [ ] App: `npm --prefix app/standalone run typecheck`, `npm --prefix app/standalone test`, `npm --prefix app/standalone run build` (if `app/` or `schema.py` changed)
-- [ ] Documentation and `CHANGELOG.md` updated, or not needed (state why)
+- [ ] `python scripts/validate_repo.py`
+- [ ] `npm --prefix deep-dives/reviewer-app run build` (if `deep-dives/reviewer-app/` changed)
+- [ ] `pwsh -File scripts/preflight.ps1` (if setup or CLI commands changed)
+- [ ] Documentation, `docs/tested-with.md` (if versions changed), and `CHANGELOG.md` updated
 
-Summary lines from the commands above:
+Summary output from the commands above:
 
 ```text
 
 ```
 
-## Unverified live behaviour
+## Capture provenance and live status
 
-List each assumption this change makes about a live service, with the location of its `TODO(verify-live)` and `@pytest.mark.live` test. Write `None` if there are none.
+State whether any updated sample/result files are `capture_mode = "live_a2a"` or `capture_mode = "synthetic_fixture"`, and note any live-tenant behaviors not yet re-verified. Write `None` if not applicable.
 
 ## Checklist
 
-- [ ] No tenant IDs, workspace IDs, user names, secrets, or non-synthetic answers (`@contoso.com` only)
-- [ ] Evidence integrity preserved: `ERROR` and `INCONCLUSIVE` cannot become `PASS`
-- [ ] No test, release gate, or hygiene check was weakened
+- [ ] No tenant IDs, subscription IDs, workspace/item GUIDs, real UPNs, secrets, or real customer answers (`@contoso.com` only)
+- [ ] No SharePoint policy answers or canary facts copied into `agent/basic/` or `agent/advanced/` instructions
+- [ ] `custom-evaluators/` folder name preserved and datasets validate against `schema/v2/eval-document.schema.json`
+- [ ] No Fabric workspace deletion logic added

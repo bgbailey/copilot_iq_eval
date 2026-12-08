@@ -5,4 +5,4 @@ contact_links:
     about: Do not report security vulnerabilities or tenant credentials in public issues.
   - name: Support and troubleshooting
     url: https://github.com/bgbailey/copilot_iq_eval/blob/main/SUPPORT.md
-    about: Read offline diagnostics (`cfeval doctor`) and troubleshooting guidance first.
+    about: Run `runevals --version` / `pwsh -File scripts/preflight.ps1` and check `docs/tested-with.md` first.

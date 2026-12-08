@@ -1,0 +1,49 @@
+{
+  "evaluator": "numeric_match",
+  "cases": [
+    {
+      "name": "pass_exact_currency_with_commas",
+      "options": { "expected_value": 12840000, "unit": "currency", "rel_tol": 0.005, "abs_tol": 0 },
+      "response": "In FY2025, Contoso gross revenue across all regions was $12,840,000.",
+      "expected_score": 1
+    },
+    {
+      "name": "pass_abbreviated_millions_within_tolerance",
+      "options": { "expected_value": 3780000, "unit": "currency", "rel_tol": 0.005, "abs_tol": 0 },
+      "response": "EMEA gross revenue in FY2025 reached $3.78M in Contoso Sales.",
+      "expected_score": 1
+    },
+    {
+      "name": "pass_percent_value_within_abs_tol",
+      "options": { "expected_value": 41.6, "unit": "percent", "rel_tol": 0.0, "abs_tol": 0.1 },
+      "response": "Global FY2025 gross margin was 41.6% in Contoso Sales.",
+      "expected_score": 1
+    },
+    {
+      "name": "fail_stale_decoy_number",
+      "options": { "expected_value": 12840000, "unit": "currency", "rel_tol": 0.005, "abs_tol": 0 },
+      "response": "Preliminary FY2025 gross revenue was $11,400,000 ($11.40M).",
+      "expected_score": 0
+    },
+    {
+      "name": "fail_target_only_mention_rejected",
+      "options": { "expected_value": 12840000, "unit": "currency", "rel_tol": 0.005, "abs_tol": 0 },
+      "response": "The FY2025 revenue target was $12,840,000, while actual revenue was $11,400,000.",
+      "expected_score": 0
+    },
+    {
+      "name": "inconclusive_empty_response",
+      "options": { "expected_value": 312, "unit": "count", "rel_tol": 0.0, "abs_tol": 0 },
+      "response": "   ",
+      "expected_error": true,
+      "expected_error_contains": "INCONCLUSIVE"
+    },
+    {
+      "name": "inconclusive_missing_expected_value",
+      "options": { "unit": "currency" },
+      "response": "Gross revenue was $3,780,000.",
+      "expected_error": true,
+      "expected_error_contains": "INCONCLUSIVE"
+    }
+  ]
+}

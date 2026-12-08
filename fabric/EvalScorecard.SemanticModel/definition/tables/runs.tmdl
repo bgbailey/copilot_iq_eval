@@ -1,0 +1,142 @@
+/// Evaluation run slices: one row per (run_id, target, access_level, repeat). Committed rows carry a non-blank committed_utc marker.
+table runs
+
+	column run_slice_id
+		dataType: string
+		isKey
+		isHidden
+		summarizeBy: none
+		sourceColumn: run_slice_id
+
+	column run_id
+		dataType: string
+		summarizeBy: none
+		sourceColumn: run_id
+
+	column build_id
+		dataType: string
+		summarizeBy: none
+		sourceColumn: build_id
+
+	column target
+		dataType: string
+		summarizeBy: none
+		sourceColumn: target
+
+	column agent_variant
+		dataType: string
+		summarizeBy: none
+		sourceColumn: agent_variant
+
+	column capture_mode
+		dataType: string
+		summarizeBy: none
+		sourceColumn: capture_mode
+
+	column source_capture_id
+		dataType: string
+		summarizeBy: none
+		sourceColumn: source_capture_id
+
+	column access_level
+		dataType: string
+		summarizeBy: none
+		sourceColumn: access_level
+
+	column repeat
+		dataType: int64
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: repeat
+
+	column started_utc
+		dataType: dateTime
+		formatString: yyyy-mm-dd hh:nn:ss
+		summarizeBy: none
+		sourceColumn: started_utc
+
+	column scored_utc
+		dataType: dateTime
+		formatString: yyyy-mm-dd hh:nn:ss
+		summarizeBy: none
+		sourceColumn: scored_utc
+
+	column agent_id
+		dataType: string
+		summarizeBy: none
+		sourceColumn: agent_id
+
+	column dataset
+		dataType: string
+		summarizeBy: none
+		sourceColumn: dataset
+
+	column suite_sha256
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: suite_sha256
+
+	column cli_version
+		dataType: string
+		summarizeBy: none
+		sourceColumn: cli_version
+
+	column judge_backend
+		dataType: string
+		summarizeBy: none
+		sourceColumn: judge_backend
+
+	column judge_model
+		dataType: string
+		summarizeBy: none
+		sourceColumn: judge_model
+
+	column items
+		dataType: int64
+		isHidden
+		formatString: #,##0
+		summarizeBy: none
+		sourceColumn: items
+
+	column passed
+		dataType: int64
+		isHidden
+		formatString: #,##0
+		summarizeBy: none
+		sourceColumn: passed
+
+	column complete
+		dataType: boolean
+		summarizeBy: none
+		sourceColumn: complete
+
+	column gate_pass_rate
+		dataType: double
+		formatString: 0.0%
+		summarizeBy: none
+		sourceColumn: gate_pass_rate
+
+	column gate_threshold
+		dataType: double
+		formatString: 0.0%
+		summarizeBy: none
+		sourceColumn: gate_threshold
+
+	column gate_passed
+		dataType: boolean
+		summarizeBy: none
+		sourceColumn: gate_passed
+
+	column committed_utc
+		dataType: dateTime
+		formatString: yyyy-mm-dd hh:nn:ss
+		summarizeBy: none
+		sourceColumn: committed_utc
+
+	partition runs = entity
+		mode: directLake
+		source
+			entityName: runs
+			schemaName: dbo
+			expressionSource: DatabaseQuery

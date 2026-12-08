@@ -1,0 +1,9 @@
+expression SqlEndpointServer = "<sql-endpoint-server>" meta [IsParameterQuery = true, Type = "Text", IsParameterQueryRequired = true]
+
+expression DatabaseName = "eval_lh" meta [IsParameterQuery = true, Type = "Text", IsParameterQueryRequired = true]
+
+expression DatabaseQuery =
+		let
+		    database = Sql.Database(SqlEndpointServer, DatabaseName)
+		in
+		    database

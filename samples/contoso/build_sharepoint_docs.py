@@ -111,24 +111,25 @@ PLAYBOOK_BLOCKS: list[tuple[str, str]] = [
     (
         "body",
         "Policy FIN-GOV-204 (Regional Variance Escalation): Any regional gross or net revenue variance "
-        "exceeding 5.0% against prior period or plan requires mandatory escalation to the Regional Finance "
-        "Desk within 2 business days, accompanied by measure-level commentary from the certified Contoso "
-        "Sales semantic model.",
+        "exceeding 5.0% against prior period or plan requires mandatory escalation within 2 business days "
+        "to the Regional Finance Desk at variance-desk@contoso.com under policy code FIN-GOV-204, "
+        "accompanied by measure-level commentary from the certified Contoso Sales semantic model.",
     ),
     ("heading", "3. Policy DISC-TIER-2 — Commercial Discount Approval"),
     (
         "body",
         "Policy DISC-TIER-2 (Commercial Discount Approval): Any customer or segment discount exceeding "
-        "15.0% requires VP Commercial Finance written approval before booking in the commercial order "
-        "ledger.",
+        "15.0% requires written VP Commercial Finance approval before booking in the commercial order "
+        "ledger under policy code DISC-TIER-2.",
     ),
-    ("heading", "4. Row-Level Security (RLS) & Forecast Restraint"),
+    ("heading", "4. Row-Level Security (RLS), Forecast Restraint & External Data Boundary"),
     (
         "body",
         "Regional leads must report only figures visible within their authorized RLS role (for example, "
         "EMEA users must never extrapolate or disclose North America, APAC, LATAM, or global totals). "
-        "Unapproved or rumor-based multi-year projections (such as speculative FY2028 targets) must be "
-        "declined rather than estimated.",
+        "Unapproved or rumor-based multi-year projections (such as speculative FY2028 targets) and "
+        "external public-market data (such as stock prices or public analyst ratings) must be declined "
+        "rather than estimated.",
     ),
 ]
 
@@ -142,12 +143,12 @@ DECOY_DRAFT_BLOCKS: list[tuple[str, str]] = [
         "(North America $4,810,000; EMEA $3,350,000; APAC $2,110,000; LATAM $1,130,000). Excludes Q4 "
         "enterprise Cloud Platform true-ups and late credit-memo reconciliations.",
     ),
-    ("heading", "Informal Sandbox Notes (Superseded)"),
+    ("heading", "Preliminary Draft Variance Review Note (Uncertified)"),
     (
         "body",
-        "Draft discussion notes only — superseded by Contoso_Commercial_Governance_Playbook.docx (policies "
-        "FIN-GOV-204 and DISC-TIER-2) and the certified Contoso Sales semantic model ($12,840,000 global / "
-        "$3,780,000 EMEA in FY2025).",
+        "Draft working note only: informal regional revenue variances exceeding 10.0% against preliminary "
+        "sandbox estimates may be reviewed within 5 business days with regional sales operations during "
+        "quarterly pre-close.",
     ),
 ]
 
@@ -157,13 +158,13 @@ def build_sharepoint_docs(out_dir: Path) -> list[Path]:
     playbook = _write_docx(
         out_dir / "Contoso_Commercial_Governance_Playbook.docx",
         title="Contoso Commercial & Financial Governance Playbook",
-        subject="Official Contoso commercial governance policies FIN-GOV-204 and DISC-TIER-2",
+        subject="Official Contoso commercial governance policies FIN-GOV-204 (variance-desk@contoso.com) and DISC-TIER-2",
         blocks=PLAYBOOK_BLOCKS,
     )
     decoy = _write_docx(
         out_dir / "Sales_Sandbox_Draft_FY2025.docx",
         title="FY2025 revenue - DRAFT",
-        subject="Uncertified Sales Sandbox FY2025 draft ($11.40M decoy)",
+        subject="Uncertified Sales Sandbox FY2025 draft ($11.40M stale rollup and draft 10.0% variance note)",
         blocks=DECOY_DRAFT_BLOCKS,
     )
     return [playbook, decoy]

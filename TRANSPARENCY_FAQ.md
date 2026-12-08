@@ -1,15 +1,15 @@
 # Transparency & Limitations FAQ
 
-This Responsible AI–style transparency note explains what this Work IQ Dev Tools + Microsoft Fabric evaluation demo measures, what it intentionally does **not** measure, and how to interpret results safely.
+This Responsible AI–style transparency note explains what this Microsoft 365 Copilot Evaluations CLI + Microsoft Fabric accelerator measures, what it intentionally does **not** measure, and how to interpret results safely.
 
 ---
 
 ## 1. What does this evaluation loop measure?
 
-- **Deterministic business-data accuracy (`numeric_match`, `forbidden_terms`):** Whether the deployed declarative agent states the expected numeric figure within tolerance (normalized for sign, scale suffixes, and percentages, rejecting target/quota figures cited as actuals) and avoids decoy names or restricted figures from outside the signed-in account's scope.
-- **LLM response quality (`Relevance`, `Coherence`, `Similarity`, `Groundedness`, `answer_completeness`):** Built-in Evaluations CLI graders backed by a Microsoft Foundry GPT-5 judge (plus optional Azure OpenAI `.prompty` rubric scoring).
-- **Repeatability & statistical comparison (`nb_after_run`, Rayfin scorecard):** Per-access-level pass rate, 95% Wilson confidence intervals, `pass^3` reliability across three repeats, and completeness-checked paired exact McNemar comparisons between baseline and candidate runs.
-- **Optional engine DAX proof (`kql/dax_by_test_account.kql`):** Independent `SemanticModelLogs` verification of which semantic model and DAX query ran under each test account when Workspace Monitoring is enabled and `--concurrency 1` is used.
+- **Deterministic business-data accuracy (`numeric_match`, `forbidden_terms`):** Whether Copilot Chat or the deployed declarative agent states the expected numeric figure within tolerance and avoids decoy names or restricted figures from outside the signed-in account's scope.
+- **Source and canary verification:** Whether SharePoint policy answers draw from the official governance playbook (verified by the canary mailbox `variance-desk@contoso.com`, which is absent from agent instructions) rather than draft decoys or web search.
+- **LLM response quality (`Relevance`, `Coherence`, `Similarity`, `Groundedness`, `LLMRubric`, `answer_completeness`):** Built-in Evaluations CLI judges backed by Microsoft Foundry, plus optional Azure OpenAI or GitHub Copilot rubric scoring.
+- **Repeatability and optional deep-dive diagnostics:** Repeat-run pass rates and threshold gates (`gate.json`) in the core scorecard, with optional `SemanticModelLogs` DAX tracing, Wilson confidence intervals, `pass^k`, paired McNemar tests, and human sign-off in [Deep dives](deep-dives/README.md).
 
 ## 2. What does it NOT replace?
 
@@ -22,9 +22,10 @@ Per Microsoft Learn's [Agent evaluation overview](https://learn.microsoft.com/en
 
 ## 3. Important measurement caveats
 
-- **Groundedness evidence:** Current Evaluations CLI runners pass `expected_response` as Groundedness evidence rather than the documents retrieved by the agent. Put verified facts into `expected_response` when enabling `Groundedness`.
-- **Custom `.prompty` judges:** Foundry project variables (`AZURE_AI_PROJECT_ENDPOINT`, `AZURE_AI_MODEL_NAME`) run built-in LLM evaluators, while custom `.prompty` evaluators (`answer_completeness`) additionally require Azure OpenAI connection settings (`AZURE_AI_OPENAI_ENDPOINT`, `AZURE_AI_API_VERSION`).
-- **Completeness gating:** `nb_after_run` validates every run against `run_manifest.json` (`expected_accounts`, `expected_repeats`, `expected_tests`) and marks incomplete or mismatched runs `complete = false`, blocking `pass^3` and McNemar significance claims until a complete run is ingested.
-- **Workspace isolation for the Rayfin scorecard:** Because the `evals` SQL connector uses application authentication to display cross-access-level results, keep `eval_lh` and the Rayfin scorecard in a reviewer-only workspace that test accounts cannot access.
-- **Synthetic data only:** All bundled tables (`samples/contoso/`), golden questions (`evals/golden_questions.csv`), datasets (`evals/*.json`), and sample results (`samples/results.sample.json`) use fictitious Contoso (`@contoso.com`) operations. Never commit real tenant IDs, workspace/item GUIDs, UPNs, secrets, or employee answers.
+- **Groundedness evidence:** In the tested Evaluations CLI, `Groundedness` evaluates against `items[].context` whenever nonblank (falling back to `items[].expected_response` when `context` is empty). It measures faithfulness to supplied reference facts rather than live document retrieval.
+- **Foundry vs. direct Azure OpenAI judges:** Microsoft Foundry cloud evaluation scores only `Relevance`, `Coherence`, `Groundedness`, and `Similarity`. `LLMRubric` and custom Prompty evaluators (`answer_completeness`) need a direct Azure OpenAI connection or the GitHub Copilot judge (`--judge-backend github-copilot`).
+- **Capture provenance (`capture_mode`):** Real tenant runs are tagged `capture_mode = "live_a2a"`, while bundled offline fixtures under `samples/` are tagged `capture_mode = "synthetic_fixture"`. Always check `capture_mode` and [Tested with](docs/tested-with.md) before citing results.
+- **Completeness gating:** Core reporting filters on `committed_utc IS NOT NULL` and validates runs against `run_manifest.json` so incomplete or interrupted loads never distort scorecard metrics.
+- **Workspace isolation for reviewer tools:** Keep `eval_lh`, `EvalScorecard`, and the optional Rayfin reviewer app in a reviewer-only workspace that restricted test accounts cannot access.
+- **Synthetic data only:** All bundled tables (`samples/contoso/`), golden questions (`evals/golden_questions.csv`), datasets (`evals/*.json`), and sample results use fictitious Contoso (`@contoso.com`) operations. Never commit real tenant IDs, workspace/item GUIDs, UPNs, secrets, or employee answers.
 

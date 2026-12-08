@@ -1,0 +1,193 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.9.0/schema.json",
+  "name": "tableAnswerDetails01",
+  "position": {
+    "x": 16,
+    "y": 504,
+    "z": 4000,
+    "height": 376,
+    "width": 1248,
+    "tabOrder": 4000
+  },
+  "visual": {
+    "visualType": "tableEx",
+    "query": {
+      "queryState": {
+        "Values": {
+          "projections": [
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "answers"
+                    }
+                  },
+                  "Property": "test_id"
+                }
+              },
+              "queryRef": "answers.test_id",
+              "nativeQueryRef": "test_id"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "answers"
+                    }
+                  },
+                  "Property": "target"
+                }
+              },
+              "queryRef": "answers.target",
+              "nativeQueryRef": "target"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "answers"
+                    }
+                  },
+                  "Property": "access_level"
+                }
+              },
+              "queryRef": "answers.access_level",
+              "nativeQueryRef": "access_level"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "answers"
+                    }
+                  },
+                  "Property": "prompt"
+                }
+              },
+              "queryRef": "answers.prompt",
+              "nativeQueryRef": "prompt"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "answers"
+                    }
+                  },
+                  "Property": "expected_response"
+                }
+              },
+              "queryRef": "answers.expected_response",
+              "nativeQueryRef": "expected_response"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "answers"
+                    }
+                  },
+                  "Property": "response"
+                }
+              },
+              "queryRef": "answers.response",
+              "nativeQueryRef": "response"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "answers"
+                    }
+                  },
+                  "Property": "cited_sources_csv"
+                }
+              },
+              "queryRef": "answers.cited_sources_csv",
+              "nativeQueryRef": "cited_sources_csv"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "answers"
+                    }
+                  },
+                  "Property": "source_audit_status"
+                }
+              },
+              "queryRef": "answers.source_audit_status",
+              "nativeQueryRef": "source_audit_status"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "answers"
+                    }
+                  },
+                  "Property": "failed_checks_csv"
+                }
+              },
+              "queryRef": "answers.failed_checks_csv",
+              "nativeQueryRef": "failed_checks_csv"
+            }
+          ]
+        }
+      }
+    },
+    "objects": {
+      "columnHeaders": [
+        {
+          "properties": {
+            "columnAdjustment": {
+              "expr": {
+                "Literal": {
+                  "Value": "'growToFit'"
+                }
+              }
+            },
+            "autoSizeColumnWidth": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "visualContainerObjects": {
+      "title": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "text": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Answer & Source Audit Detail (cross-filtered by selection above)'"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,73 @@
+/// Golden truth baseline built by nb_build_datasets: one row per (build_id, access_level, test_id).
+table expected
+
+	column expected_id
+		dataType: string
+		isKey
+		isHidden
+		summarizeBy: none
+		sourceColumn: expected_id
+
+	column build_id
+		dataType: string
+		summarizeBy: none
+		sourceColumn: build_id
+
+	column test_id
+		dataType: string
+		summarizeBy: none
+		sourceColumn: test_id
+
+	column access_level
+		dataType: string
+		summarizeBy: none
+		sourceColumn: access_level
+
+	column question_profile
+		dataType: string
+		summarizeBy: none
+		sourceColumn: question_profile
+
+	column model
+		dataType: string
+		summarizeBy: none
+		sourceColumn: model
+
+	column truth_value
+		dataType: double
+		formatString: #,##0.00
+		summarizeBy: none
+		sourceColumn: truth_value
+
+	column truth_dax
+		dataType: string
+		summarizeBy: none
+		sourceColumn: truth_dax
+
+	column expected_doc_slug
+		dataType: string
+		summarizeBy: none
+		sourceColumn: expected_doc_slug
+
+	column forbidden_doc_slugs
+		dataType: string
+		summarizeBy: none
+		sourceColumn: forbidden_doc_slugs
+
+	column required_terms
+		dataType: string
+		summarizeBy: none
+		sourceColumn: required_terms
+
+	column built_utc
+		dataType: dateTime
+		formatString: yyyy-mm-dd hh:nn:ss
+		summarizeBy: none
+		sourceColumn: built_utc
+
+	partition expected = entity
+		mode: directLake
+		source
+			entityName: expected
+			schemaName: dbo
+			expressionSource: DatabaseQuery

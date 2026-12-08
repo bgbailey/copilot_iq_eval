@@ -65,6 +65,13 @@
                 "type": "Expression"
               },
               "type": "string"
+            },
+            "target_filter": {
+              "value": {
+                "value": "@pipeline().parameters.target_filter",
+                "type": "Expression"
+              },
+              "type": "string"
             }
           }
         }
@@ -76,6 +83,10 @@
         "defaultValue": "run-baseline-001"
       },
       "baseline_run_id": {
+        "type": "string",
+        "defaultValue": ""
+      },
+      "target_filter": {
         "type": "string",
         "defaultValue": ""
       },

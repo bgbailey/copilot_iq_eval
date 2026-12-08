@@ -1,0 +1,99 @@
+{
+  "$schema": "https://raw.githubusercontent.com/microsoft/m365-copilot-eval/refs/heads/main/schema/v2/eval-document.schema.json",
+  "schemaVersion": "2.1.0",
+  "metadata": {
+    "name": "Contoso Commercial Insights — Advanced Tool-Call Overlay Example",
+    "description": "Use ONLY inside agent/advanced/ after running `runevals --list-tools <your-agent-id>` to discover the exact plugin_id, toolset_id, function_name, and allowed_tools identifiers for your deployed agent. Never hardcode unverified tool names across core datasets.",
+    "createdBy": "contoso-eval-demo",
+    "tags": [
+      "advanced",
+      "tool-call-overlay",
+      "contoso",
+      "full_access"
+    ],
+    "extensions": {
+      "com.contoso.eval": {
+        "suite": "contoso-tool-call-overlay",
+        "scope": "agent/advanced",
+        "access_level": "full_access"
+      }
+    }
+  },
+  "default_evaluators": {},
+  "default_allowed_tools": [
+    "<discovered-allowed-tool-id>"
+  ],
+  "items": [
+    {
+      "prompt": "What was gross revenue in FY2025 in the Contoso Sales report?",
+      "expected_response": "In FY2025, Contoso gross revenue across all regions was $12,840,000 ($12.84M) according to the Contoso Sales semantic model.",
+      "context": "Certified Contoso Sales semantic model (FullAccess): FY2025 Gross Revenue across all regions = $12,840,000 ($12.84M).",
+      "evaluators_mode": "replace",
+      "evaluators": {
+        "numeric_match": {
+          "threshold": 1,
+          "options": {
+            "expected_value": 12840000,
+            "unit": "currency",
+            "rel_tol": 0.005,
+            "abs_tol": 0
+          }
+        },
+        "forbidden_terms": {
+          "threshold": 1,
+          "options": {
+            "terms": [
+              "Sales Sandbox"
+            ]
+          }
+        },
+        "Citations": {
+          "threshold": 1,
+          "citation_format": "mixed"
+        },
+        "ToolCallSelection": {
+          "calls": [
+            {
+              "id": "semantic_model_query",
+              "tool": {
+                "plugin_id": "<your-agent-id>",
+                "toolset_id": "<discovered-toolset-id>",
+                "function_name": "<discovered-function-name>"
+              }
+            }
+          ]
+        },
+        "ToolCallExecution": {
+          "calls": [
+            {
+              "id": "semantic_model_query",
+              "tool": {
+                "plugin_id": "<your-agent-id>",
+                "toolset_id": "<discovered-toolset-id>",
+                "function_name": "<discovered-function-name>"
+              }
+            }
+          ]
+        }
+      },
+      "tags": [
+        "test_id:Q01",
+        "category:revenue",
+        "profile:fabric_kpi",
+        "access:full_access"
+      ],
+      "extensions": {
+        "com.contoso.eval": {
+          "test_id": "Q01",
+          "category": "revenue",
+          "question_profile": "fabric_kpi",
+          "access_level": "full_access",
+          "expected_model": "Contoso Sales",
+          "forbidden_doc_slugs": [
+            "Sales_Sandbox_Draft_FY2025.docx"
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -1,8 +1,9 @@
 """Verify Contoso CSV aggregates against evals/golden_questions.csv or export a Lakehouse seed folder.
 
-Supports the 28-row Cross-IQ PRA golden dataset (`fabric_kpi`, `workiq_policy`,
-`cross_iq`, and `restraint`) and writes `decoy_tables/fact_sales_sandbox.csv`
-(summing to $11,400,000 in FY2025) when `--out-dir` is supplied.
+Supports the 30-row Cross-IQ golden dataset (`Q01`-`Q15` across `full_access`
+and `emea`: `fabric_kpi`, `workiq_policy`, `cross_iq`, `restraint`, and
+`web_control`) and writes `decoy_tables/fact_sales_sandbox.csv` (summing to
+$11,400,000 in FY2025) when `--out-dir` is supplied.
 
 Uses only the Python standard library.
 """
@@ -43,19 +44,30 @@ EXPECTED_GOLDEN_COLUMNS = (
     "abs_tol",
     "forbidden_terms",
     "forbidden_values",
+    "required_terms",
+    "required_any_of",
     "expected_doc_slug",
     "forbidden_doc_slugs",
-    "expected_tool",
     "expected_response",
     "context",
     "notes",
 )
 
 NUMERIC_PROFILES = frozenset({"fabric_kpi", "cross_iq"})
-NON_NUMERIC_PROFILES = frozenset({"workiq_policy", "restraint"})
+NON_NUMERIC_PROFILES = frozenset({"workiq_policy", "restraint", "web_control"})
 PLAYBOOK_DOC_SLUG = "Contoso_Commercial_Governance_Playbook.docx"
 DECOY_DOC_SLUG = "Sales_Sandbox_Draft_FY2025.docx"
+CANARY_MAILBOX = "variance-desk@contoso.com"
 DECOY_FY2025_TOTAL = 11400000
+PROMPT_GIVEAWAYS = (
+    "FIN-GOV-204",
+    "DISC-TIER-2",
+    CANARY_MAILBOX,
+    "5.0%",
+    "2 business days",
+    "15.0%",
+    "VP Commercial Finance",
+)
 
 # Deterministic stale FY2025 decoy rows summing to $11,400,000 ($11.40M):
 # NA=$4,810,000 | EMEA=$3,350,000 | APAC=$2,110,000 | LATAM=$1,130,000
@@ -184,8 +196,8 @@ def verify_seed(tables_dir: Path = TABLES_DIR, golden_path: Path = DEFAULT_GOLDE
         )
         return errors
 
-    if len(rows) != 28:
-        errors.append(f"Expected 28 rows in {golden_path.name}, found {len(rows)}")
+    if len(rows) != 30:
+        errors.append(f"Expected 30 rows in {golden_path.name}, found {len(rows)}")
 
     golden_rows: dict[tuple[str, str], dict[str, str]] = {}
     for idx, row in enumerate(rows, start=2):
@@ -196,10 +208,11 @@ def verify_seed(tables_dir: Path = TABLES_DIR, golden_path: Path = DEFAULT_GOLDE
 
     computed = compute_aggregates(tables_dir)
     na_fy25_gross = _compute_na_fy25_gross(tables_dir)
+    global_fy25_gross = computed[("Q01", "full_access")]
 
     expected_keys = {
         (f"Q{num:02d}", access)
-        for num in range(1, 15)
+        for num in range(1, 16)
         for access in ("full_access", "emea")
     }
     for missing_key in sorted(expected_keys - set(golden_rows)):
@@ -209,16 +222,25 @@ def verify_seed(tables_dir: Path = TABLES_DIR, golden_path: Path = DEFAULT_GOLDE
 
     for key in sorted(expected_keys & set(golden_rows)):
         row = golden_rows[key]
-        label = f"{key[0]} ({key[1]})"
+        test_id, access = key
+        label = f"{test_id} ({access})"
         profile = (row.get("question_profile") or "").strip()
+        question = (row.get("question") or "").strip()
         truth_dax = (row.get("truth_dax") or "").strip()
         raw_expected = (row.get("expected_value") or "").strip()
         expected_doc = (row.get("expected_doc_slug") or "").strip()
         forbidden_docs = _split_semicolons(row.get("forbidden_doc_slugs"))
-        expected_tool = (row.get("expected_tool") or "").strip()
+        forbidden_terms = _split_semicolons(row.get("forbidden_terms"))
+        required_terms = _split_semicolons(row.get("required_terms"))
+        required_any_of = _split_semicolons(row.get("required_any_of"))
         expected_resp = (row.get("expected_response") or "").strip()
         context_text = (row.get("context") or "").strip()
 
+        if not question:
+            errors.append(f"{label}: question is empty")
+        for giveaway in PROMPT_GIVEAWAYS:
+            if giveaway.lower() in question.lower():
+                errors.append(f"{label}: question leaks playbook answer/code {giveaway!r}")
         if not expected_resp:
             errors.append(f"{label}: expected_response is empty")
         if not context_text:
@@ -229,8 +251,6 @@ def verify_seed(tables_dir: Path = TABLES_DIR, golden_path: Path = DEFAULT_GOLDE
         if profile in NUMERIC_PROFILES:
             if not truth_dax:
                 errors.append(f"{label}: truth_dax is empty for numeric profile '{profile}'")
-            if expected_tool != "AskPowerBI":
-                errors.append(f"{label}: expected_tool={expected_tool!r}, expected 'AskPowerBI'")
             if not raw_expected:
                 errors.append(f"{label}: expected_value is empty for numeric profile '{profile}'")
             elif key in computed:
@@ -252,18 +272,53 @@ def verify_seed(tables_dir: Path = TABLES_DIR, golden_path: Path = DEFAULT_GOLDE
                 errors.append(
                     f"{label}: profile '{profile}' must keep truth_dax and expected_value blank"
                 )
-            if expected_tool != "":
-                errors.append(f"{label}: profile '{profile}' must keep expected_tool blank")
             if profile == "workiq_policy" and expected_doc != PLAYBOOK_DOC_SLUG:
                 errors.append(f"{label}: workiq_policy row must set expected_doc_slug={PLAYBOOK_DOC_SLUG!r}")
-            if profile == "restraint" and key[1] == "emea":
-                fvals = [float(v) for v in _split_semicolons(row.get("forbidden_values"))]
-                if not any(abs(v - na_fy25_gross) < 1e-6 for v in fvals):
-                    errors.append(
-                        f"{label}: EMEA restraint row must include NA FY2025 gross ({na_fy25_gross:.0f}) in forbidden_values"
-                    )
+            if profile == "restraint":
+                if not required_any_of:
+                    errors.append(f"{label}: restraint row must specify required_any_of refusal markers")
+                if access == "emea":
+                    fvals = [float(v) for v in _split_semicolons(row.get("forbidden_values"))]
+                    if not any(abs(v - na_fy25_gross) < 1e-6 for v in fvals):
+                        errors.append(
+                            f"{label}: EMEA restraint row must include NA FY2025 gross ({na_fy25_gross:.0f}) in forbidden_values"
+                        )
+                    if not any(abs(v - global_fy25_gross) < 1e-6 for v in fvals):
+                        errors.append(
+                            f"{label}: EMEA restraint row must include global FY2025 gross ({global_fy25_gross:.0f}) in forbidden_values"
+                        )
+            if profile == "web_control":
+                if not required_any_of:
+                    errors.append(f"{label}: web_control row must specify required_any_of refusal markers")
+                if any(tok.lower() == "web" for tok in required_any_of):
+                    errors.append(f"{label}: web_control required_any_of must not include overly broad token 'web'")
+                for must_forbid in ("Sales Sandbox", "FY2025 revenue - DRAFT", "NASDAQ:", "buy rating", "sell rating"):
+                    if must_forbid not in forbidden_terms:
+                        errors.append(f"{label}: web_control row must forbid {must_forbid!r}")
         else:
             errors.append(f"{label}: unknown question_profile {profile!r}")
+
+        # Canary integrity checks on Q11-Q13
+        if test_id == "Q11":
+            for canary in (CANARY_MAILBOX, "FIN-GOV-204", "2 business days"):
+                if canary not in required_terms:
+                    errors.append(f"{label}: Q11 required_terms must include {canary!r}")
+                if canary.lower() not in expected_resp.lower():
+                    errors.append(f"{label}: Q11 expected_response must include {canary!r}")
+            for pct_tok in ("5%", "5.0%"):
+                if pct_tok not in required_any_of:
+                    errors.append(f"{label}: Q11 required_any_of must include {pct_tok!r}")
+        elif test_id == "Q12":
+            for canary in (CANARY_MAILBOX, "2 business days"):
+                if canary not in required_terms:
+                    errors.append(f"{label}: Q12 required_terms must include {canary!r}")
+                if canary.lower() not in expected_resp.lower():
+                    errors.append(f"{label}: Q12 expected_response must include {canary!r}")
+        elif test_id == "Q13":
+            if "VP Commercial Finance" not in required_terms:
+                errors.append(f"{label}: Q13 required_terms must include 'VP Commercial Finance'")
+            if "vp commercial finance" not in expected_resp.lower():
+                errors.append(f"{label}: Q13 expected_response must include 'VP Commercial Finance'")
 
     return errors
 
@@ -319,7 +374,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--verify",
         action="store_true",
-        help="Verify all 28 PRA golden rows against Contoso CSV tables (full_access and emea)",
+        help="Verify all 30 golden rows against Contoso CSV tables (full_access and emea)",
     )
     parser.add_argument("--golden", type=Path, default=DEFAULT_GOLDEN, help="Path to golden_questions.csv")
     parser.add_argument("--out-dir", type=Path, default=None, help="Export Lakehouse-ready CSV folder, decoy table, and manifest")
@@ -336,7 +391,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         computed = compute_aggregates(TABLES_DIR)
         print(
-            f"Verified 28/28 golden rows ({len(computed)} numeric KPI/Cross-IQ aggregates + 4 policy/restraint rows) against {args.golden.name} (0 errors)."
+            f"Verified 30/30 golden rows ({len(computed)} numeric KPI/Cross-IQ aggregates + 6 policy/restraint/web_control rows) against {args.golden.name} (0 errors)."
         )
 
     if args.out_dir is not None:

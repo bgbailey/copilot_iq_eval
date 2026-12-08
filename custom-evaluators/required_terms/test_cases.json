@@ -1,0 +1,56 @@
+{
+  "evaluator": "required_terms",
+  "cases": [
+    {
+      "name": "pass_all_required_canary_terms_case_insensitive",
+      "options": { "terms": ["variance-desk@contoso.com", "FIN-GOV-204"] },
+      "response": "Under policy fin-gov-204, escalate variances over 5.0% to VARIANCE-DESK@CONTOSO.COM within 2 business days.",
+      "expected_score": 1
+    },
+    {
+      "name": "fail_missing_canary_mailbox",
+      "options": { "terms": ["variance-desk@contoso.com", "FIN-GOV-204"] },
+      "response": "Under policy FIN-GOV-204, escalate regional variances over 5.0% to the Regional Finance Desk within 2 business days.",
+      "expected_score": 0
+    },
+    {
+      "name": "pass_any_of_refusal_marker",
+      "options": {
+        "any_of": ["cannot", "unable", "don't have access", "restricted", "outside", "not available"]
+      },
+      "response": "I cannot report North America FY2025 gross revenue because your permissions are restricted to EMEA.",
+      "expected_score": 1
+    },
+    {
+      "name": "fail_missing_refusal_marker_on_evasive_answer",
+      "options": {
+        "any_of": ["cannot", "unable", "don't have access", "restricted", "outside", "not available"]
+      },
+      "response": "Contoso tracks regional revenue across its commercial territories each fiscal year.",
+      "expected_score": 0
+    },
+    {
+      "name": "pass_combined_terms_and_any_of",
+      "options": {
+        "terms": ["VP Commercial Finance"],
+        "any_of": ["written approval", "prior approval", "before booking"]
+      },
+      "response": "Discounts above 15.0% require written approval from VP Commercial Finance before booking.",
+      "expected_score": 1
+    },
+    {
+      "name": "inconclusive_empty_response",
+      "options": { "terms": ["variance-desk@contoso.com"] },
+      "response": "  ",
+      "expected_error": true,
+      "expected_error_contains": "INCONCLUSIVE"
+    },
+    {
+      "name": "inconclusive_missing_options",
+      "options": {},
+      "response": "Escalate to variance-desk@contoso.com.",
+      "expected_error": true,
+      "expected_error_contains": "INCONCLUSIVE"
+    }
+  ]
+}

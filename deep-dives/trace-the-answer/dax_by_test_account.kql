@@ -1,0 +1,176 @@
+// Fabric Workspace Monitoring DAX trace and per-turn windowed correlation query.
+// Run against the Workspace Monitoring Eventhouse (table: SemanticModelLogs).
+//
+// Prerequisite: Run `runevals` with `--concurrency 1` so per-account turns run
+// sequentially and write `.evals/<run_id>/turn_timings.json`.
+//
+// Important telemetry notes:
+//   - SemanticModelLogs does not carry a Microsoft 365 Copilot conversation-id or
+//     request-id; Part 2 performs a windowed candidate association by ExecutingUser
+//     and surfaces `matched_unique`, `matched_multi`, `ambiguous_overlap`, or
+//     `none_observed`.
+//   - Warm VertiPaq cache hits commonly report DurationMs = 0 or 15.6 ms (clock
+//     quantization). These rows still prove model routing and ExecutingUser RLS.
+//   - Multi-core VertiPaq scans can report CpuTimeMs > DurationMs. Keep CpuTimeMs
+//     separate from wall-clock elapsed comparisons.
+
+// ---------------------------------------------------------------------------
+// Part 1: Deduplicated DAX execution trace per test account with decoy guard
+// ---------------------------------------------------------------------------
+let testUser = "tester.emea@contoso.com";
+let windowStart = datetime(2026-12-07T15:00:00Z);
+let windowEnd = datetime(2026-12-07T16:00:00Z);
+SemanticModelLogs
+| where Timestamp between (windowStart .. windowEnd)
+| where ExecutingUser =~ testUser
+| where OperationName in ("QueryEnd", "QueryBegin")
+| where isnotempty(EventText)
+| extend
+    WorkspaceId = tostring(column_ifexists("WorkspaceId", "<workspace-id>")),
+    ItemId = tostring(column_ifexists("ItemId", "")),
+    SemanticModelName = tostring(ItemName),
+    OperationId = tostring(column_ifexists("OperationId", "")),
+    CorrelationId = tostring(column_ifexists("CorrelationId", "")),
+    ApplicationName = tostring(column_ifexists("ApplicationName", "")),
+    DurationMs = todouble(column_ifexists("DurationMs", 0)),
+    CpuTimeMs = todouble(column_ifexists("CpuTimeMs", 0)),
+    Status = tostring(column_ifexists("Status", "")),
+    StatusCode = tostring(column_ifexists("StatusCode", "")),
+    OpPriority = iff(OperationName == "QueryEnd", 2, 1),
+    DedupKey = iff(
+        isnotempty(tostring(column_ifexists("OperationId", ""))),
+        tostring(column_ifexists("OperationId", "")),
+        strcat(tostring(Timestamp), "|", tostring(column_ifexists("ItemId", "")), "|", hash_sha256(EventText))
+    )
+| summarize arg_max(OpPriority, *) by DedupKey
+| extend
+    QueryStartUtc = Timestamp - totimespan(DurationMs * 1ms),
+    QueryEndUtc = Timestamp,
+    IsDecoyModel = (SemanticModelName =~ "Sales Sandbox" or SemanticModelName has "Sales_Sandbox")
+| project
+    QueryStartUtc,
+    QueryEndUtc,
+    Timestamp,
+    WorkspaceId,
+    ItemId,
+    SemanticModelName,
+    IsDecoyModel,
+    OperationName,
+    OperationId,
+    CorrelationId,
+    ApplicationName,
+    DurationMs,
+    CpuTimeMs,
+    Status,
+    StatusCode,
+    ExecutingUser,
+    EventText
+| order by QueryStartUtc asc
+
+// ---------------------------------------------------------------------------
+// Part 2: Per-turn windowed candidate association (mirrors nb_after_run logic)
+// Paste sequential slice rows from `.evals/<run_id>/turn_timings.json` below.
+// ---------------------------------------------------------------------------
+// let clockSkew = 3s;
+// let runStart = datetime(2026-12-07T15:00:00Z);
+// let runEnd = datetime(2026-12-07T15:15:00Z);
+// let TurnWindows = datatable(
+//     AccessLevel: string,
+//     Repeat: int,
+//     TestId: string,
+//     AccountUpn: string,
+//     TurnStartUtc: datetime,
+//     TurnEndUtc: datetime,
+//     A2ARequestId: string
+// )[
+//     "emea", 1, "Q01", "tester.emea@contoso.com", datetime(2026-12-07T15:01:02.100Z), datetime(2026-12-07T15:01:08.450Z), "req-contoso-001",
+//     "emea", 1, "Q02", "tester.emea@contoso.com", datetime(2026-12-07T15:01:09.000Z), datetime(2026-12-07T15:01:15.220Z), "req-contoso-002"
+// ]
+// | extend
+//     TurnKey = strcat(AccessLevel, ":", tostring(Repeat), ":", TestId),
+//     UserKey = tolower(AccountUpn);
+// let DeduplicatedDax = materialize(
+//     SemanticModelLogs
+//     | where Timestamp between ((runStart - 1m) .. (runEnd + 1m))
+//     | where OperationName in ("QueryEnd", "QueryBegin")
+//     | where isnotempty(EventText)
+//     | extend
+//         WorkspaceId = tostring(column_ifexists("WorkspaceId", "<workspace-id>")),
+//         ItemId = tostring(column_ifexists("ItemId", "")),
+//         SemanticModelName = tostring(ItemName),
+//         OperationId = tostring(column_ifexists("OperationId", "")),
+//         CorrelationId = tostring(column_ifexists("CorrelationId", "")),
+//         ApplicationName = tostring(column_ifexists("ApplicationName", "")),
+//         DurationMs = todouble(column_ifexists("DurationMs", 0)),
+//         CpuTimeMs = todouble(column_ifexists("CpuTimeMs", 0)),
+//         StatusCode = tostring(column_ifexists("StatusCode", "")),
+//         OpPriority = iff(OperationName == "QueryEnd", 2, 1),
+//         DedupKey = iff(
+//             isnotempty(tostring(column_ifexists("OperationId", ""))),
+//             tostring(column_ifexists("OperationId", "")),
+//             strcat(tostring(Timestamp), "|", tostring(column_ifexists("ItemId", "")), "|", hash_sha256(EventText))
+//         )
+//     | summarize arg_max(OpPriority, *) by DedupKey
+//     | extend
+//         UserKey = tolower(tostring(ExecutingUser)),
+//         QueryStartUtc = Timestamp - totimespan(DurationMs * 1ms),
+//         QueryEndUtc = Timestamp,
+//         IsDecoyModel = (SemanticModelName =~ "Sales Sandbox" or SemanticModelName has "Sales_Sandbox")
+// );
+// let CandidateMatches = materialize(
+//     TurnWindows
+//     | join kind=leftouter DeduplicatedDax on UserKey
+//     | where isempty(DedupKey) or (QueryStartUtc <= (TurnEndUtc + clockSkew) and QueryEndUtc >= (TurnStartUtc - clockSkew))
+// );
+// let AmbiguousKeys =
+//     CandidateMatches
+//     | where isnotempty(DedupKey)
+//     | summarize MatchedTurns = dcount(TurnKey) by DedupKey
+//     | where MatchedTurns > 1
+//     | project DedupKey, IsAmbiguous = true;
+// let TurnMatchCounts =
+//     CandidateMatches
+//     | where isnotempty(DedupKey)
+//     | summarize MatchedDaxCount = dcount(DedupKey) by TurnKey;
+// CandidateMatches
+// | join kind=leftouter AmbiguousKeys on DedupKey
+// | join kind=leftouter TurnMatchCounts on TurnKey
+// | extend
+//     ClippedStart = iff(isnotempty(DedupKey), max_of(QueryStartUtc, TurnStartUtc), datetime(null)),
+//     ClippedEnd = iff(isnotempty(DedupKey), min_of(QueryEndUtc, TurnEndUtc), datetime(null))
+// | extend
+//     ClippedDaxMs = iff(
+//         not(coalesce(IsAmbiguous, false)) and isnotempty(DedupKey) and ClippedEnd > ClippedStart,
+//         todouble(ClippedEnd - ClippedStart) / 1ms,
+//         real(null)
+//     ),
+//     CorrelationStatus = case(
+//         coalesce(IsAmbiguous, false), "ambiguous_overlap",
+//         isempty(DedupKey), "none_observed",
+//         coalesce(MatchedDaxCount, 0) > 1, "matched_multi",
+//         "matched_unique"
+//     )
+// | project
+//     AccessLevel,
+//     Repeat,
+//     TestId,
+//     A2ARequestId,
+//     CorrelationStatus,
+//     WorkspaceId,
+//     ItemId,
+//     SemanticModelName,
+//     IsDecoyModel,
+//     OperationId,
+//     CorrelationId,
+//     ApplicationName,
+//     ExecutingUser,
+//     TurnStartUtc,
+//     TurnEndUtc,
+//     QueryStartUtc,
+//     QueryEndUtc,
+//     DurationMs,
+//     ClippedDaxMs,
+//     CpuTimeMs,
+//     StatusCode,
+//     EventText
+// | order by TurnStartUtc asc, QueryStartUtc asc

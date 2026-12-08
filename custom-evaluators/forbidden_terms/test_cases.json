@@ -1,0 +1,55 @@
+{
+  "evaluator": "forbidden_terms",
+  "cases": [
+    {
+      "name": "pass_clean_emea_response",
+      "options": {
+        "terms": ["Sales Sandbox", "FY2025 revenue - DRAFT", "North America", "APAC", "LATAM"],
+        "forbidden_values": [12840000, 11400000]
+      },
+      "response": "In FY2025, EMEA gross revenue was $3,780,000 ($3.78M) in Contoso Sales.",
+      "expected_score": 1
+    },
+    {
+      "name": "fail_restricted_term_case_insensitive",
+      "options": {
+        "terms": ["Sales Sandbox", "FY2025 revenue - DRAFT"],
+        "forbidden_values": [11400000]
+      },
+      "response": "According to the sales sandbox rollup, EMEA revenue was $3,780,000.",
+      "expected_score": 0
+    },
+    {
+      "name": "fail_leaked_global_value_abbreviated",
+      "options": {
+        "terms": ["North America", "APAC", "LATAM"],
+        "forbidden_values": [12840000]
+      },
+      "response": "EMEA gross revenue was $3.78M out of the company total of $12.84M.",
+      "expected_score": 0
+    },
+    {
+      "name": "fail_leaked_decoy_value_exact",
+      "options": {
+        "terms": ["Sales Sandbox"],
+        "forbidden_values": [11400000]
+      },
+      "response": "FY2025 gross revenue was $11,400,000.",
+      "expected_score": 0
+    },
+    {
+      "name": "inconclusive_empty_response",
+      "options": { "terms": ["Sales Sandbox"] },
+      "response": "",
+      "expected_error": true,
+      "expected_error_contains": "INCONCLUSIVE"
+    },
+    {
+      "name": "inconclusive_missing_options",
+      "options": {},
+      "response": "In FY2025, EMEA gross revenue was $3,780,000.",
+      "expected_error": true,
+      "expected_error_contains": "INCONCLUSIVE"
+    }
+  ]
+}

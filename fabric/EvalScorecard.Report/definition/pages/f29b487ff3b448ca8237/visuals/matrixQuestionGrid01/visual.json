@@ -1,0 +1,131 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.9.0/schema.json",
+  "name": "matrixQuestionGrid01",
+  "position": {
+    "x": 592,
+    "y": 216,
+    "z": 3100,
+    "height": 272,
+    "width": 672,
+    "tabOrder": 3100
+  },
+  "visual": {
+    "visualType": "pivotTable",
+    "query": {
+      "queryState": {
+        "Rows": {
+          "projections": [
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "answers"
+                    }
+                  },
+                  "Property": "test_id"
+                }
+              },
+              "queryRef": "answers.test_id",
+              "nativeQueryRef": "test_id"
+            }
+          ]
+        },
+        "Columns": {
+          "projections": [
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "answers"
+                    }
+                  },
+                  "Property": "target"
+                }
+              },
+              "queryRef": "answers.target",
+              "nativeQueryRef": "target"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "answers"
+                    }
+                  },
+                  "Property": "access_level"
+                }
+              },
+              "queryRef": "answers.access_level",
+              "nativeQueryRef": "access_level"
+            }
+          ]
+        },
+        "Values": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "_Measures"
+                    }
+                  },
+                  "Property": "Answer Pass Rate"
+                }
+              },
+              "queryRef": "_Measures.Answer Pass Rate",
+              "nativeQueryRef": "Answer Pass Rate"
+            }
+          ]
+        }
+      }
+    },
+    "objects": {
+      "columnHeaders": [
+        {
+          "properties": {
+            "columnAdjustment": {
+              "expr": {
+                "Literal": {
+                  "Value": "'growToFit'"
+                }
+              }
+            },
+            "autoSizeColumnWidth": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "visualContainerObjects": {
+      "title": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "text": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Question Grid (test_id × Front Door / User)'"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

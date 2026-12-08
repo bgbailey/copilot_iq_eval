@@ -5,12 +5,14 @@
 .env
 .env.*
 env/.env.*
-!env/.env.dev.example
-agent/env/.env.*
-!agent/env/.env.dev.example
-agent/appPackage/build/
-app/rayfin/.env
-app/rayfin/.env.*
+!env/.env.*.example
+agent/*/env/.env.*
+!agent/*/env/.env.*.example
+agent/*/appPackage/build/
+deep-dives/reviewer-app/.env
+deep-dives/reviewer-app/.env.*
+deep-dives/reviewer-app/rayfin/.env
+deep-dives/reviewer-app/rayfin/.env.*
 .cache/
 .evals/
 runs/
@@ -27,8 +29,8 @@ venv/
 
 # Node / Rayfin
 node_modules/
-app/dist/
-app/rayfin/.temp/
+deep-dives/reviewer-app/dist/
+deep-dives/reviewer-app/rayfin/.temp/
 *.tsbuildinfo
 
 # OS / editors

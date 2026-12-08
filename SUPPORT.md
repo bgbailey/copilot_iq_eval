@@ -1,10 +1,10 @@
 # Support
 
-This is a community reference implementation provided as-is without formal SLAs or Microsoft product support.
+This is a community accelerator provided as-is without formal SLAs or Microsoft product support.
 
-* **Self-service diagnostics**: run `wiqd doctor` on your workstation and consult [Stage 0: Deploy](docs/stage-0-deploy.md) and the [Reference](docs/reference.md) first.
-* **Questions and bugs**: if GitHub Issues are enabled on the repository (or your fork), attach scrubbed `wiqd doctor` output and the relevant dataset/evaluator snippet. Remove all tenant IDs, workspace/item GUIDs, UPNs, and customer data before sharing (use `@contoso.com` placeholders).
+* **Self-service diagnostics**: run `runevals --version` and `pwsh -File scripts/preflight.ps1` on your workstation, and check [Step 1 — Set up](quickstart/1-setup.md), [Tested with](docs/tested-with.md), and [Reference](docs/reference.md) first.
+* **Questions and bugs**: if GitHub Issues are enabled on the repository (or your fork), attach scrubbed `runevals --version` output and the relevant dataset or evaluator snippet. Remove all tenant IDs, workspace/item GUIDs, UPNs, and customer data before sharing (use `@contoso.com` placeholders).
 * **Security disclosures**: never open public issues for security vulnerabilities or leaked credentials; follow [SECURITY.md](SECURITY.md).
-* **Archived `cfeval` harness (`v0.3-cfeval`)**: the earlier M0–M5 Python package is preserved read-only at git tag `v0.3-cfeval`.
-* **Microsoft product support**: for platform issues with Microsoft 365 Copilot, Work IQ Dev Tools, Microsoft Fabric, Power BI, or Microsoft Foundry, use Microsoft's official support channels.
+* **Archived milestones**: earlier milestones are preserved read-only at git tags `v0.4-m7` and `v0.3-cfeval`.
+* **Microsoft product support**: for platform issues with Microsoft 365 Copilot, the Evaluations CLI, Microsoft Fabric, Power BI, or Microsoft Foundry, use Microsoft's official support channels.
 

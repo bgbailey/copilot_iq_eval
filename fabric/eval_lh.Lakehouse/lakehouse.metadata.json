@@ -1,6 +1,10 @@
 {
   "defaultSchema": "dbo",
   "tables": [
+    "expected",
+    "runs",
+    "answers",
+    "checks",
     "eval_expected",
     "eval_runs",
     "eval_items",

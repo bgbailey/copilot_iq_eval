@@ -1,0 +1,86 @@
+/// Per-evaluator check verdicts: one row per (answer_id, check_layer, check_name).
+table checks
+
+	column check_id
+		dataType: string
+		isKey
+		isHidden
+		summarizeBy: none
+		sourceColumn: check_id
+
+	column answer_id
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: answer_id
+
+	column run_slice_id
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: run_slice_id
+
+	column run_id
+		dataType: string
+		summarizeBy: none
+		sourceColumn: run_id
+
+	column target
+		dataType: string
+		summarizeBy: none
+		sourceColumn: target
+
+	column access_level
+		dataType: string
+		summarizeBy: none
+		sourceColumn: access_level
+
+	column repeat
+		dataType: int64
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: repeat
+
+	column test_id
+		dataType: string
+		summarizeBy: none
+		sourceColumn: test_id
+
+	column check_name
+		dataType: string
+		summarizeBy: none
+		sourceColumn: check_name
+
+	column check_layer
+		dataType: string
+		summarizeBy: none
+		sourceColumn: check_layer
+
+	column score
+		dataType: double
+		formatString: 0.00
+		summarizeBy: none
+		sourceColumn: score
+
+	column threshold
+		dataType: double
+		formatString: 0.00
+		summarizeBy: none
+		sourceColumn: threshold
+
+	column result
+		dataType: string
+		summarizeBy: none
+		sourceColumn: result
+
+	column reason
+		dataType: string
+		summarizeBy: none
+		sourceColumn: reason
+
+	partition checks = entity
+		mode: directLake
+		source
+			entityName: checks
+			schemaName: dbo
+			expressionSource: DatabaseQuery

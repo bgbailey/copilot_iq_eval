@@ -1,5 +1,5 @@
-name: Feature or target request
-description: Propose an evaluation check, target adapter, or documentation improvement
+name: Feature or deep-dive request
+description: Propose an evaluation check, quickstart improvement, or deep-dive module
 title: "[Feature]: "
 labels: ["enhancement"]
 body:
@@ -7,14 +7,14 @@ body:
     id: problem
     attributes:
       label: Problem or evaluation gap
-      description: Which Copilot or Fabric IQ failure mode or workflow cannot be evaluated today?
+      description: Which Copilot, Fabric IQ, or Work IQ failure mode or workflow cannot be evaluated today?
     validations:
       required: true
   - type: textarea
     id: proposal
     attributes:
       label: Proposed solution
-      description: Expected CLI flags, golden YAML fields, or target interface behavior.
+      description: Expected CLI flags, dataset fields, evaluator check, or Fabric/deep-dive behavior.
     validations:
       required: true
   - type: textarea

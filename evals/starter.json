@@ -2,28 +2,25 @@
   "$schema": "https://raw.githubusercontent.com/microsoft/m365-copilot-eval/refs/heads/main/schema/v2/eval-document.schema.json",
   "schemaVersion": "2.1.0",
   "metadata": {
-    "name": "Contoso Commercial Insights — Stage 1 Cross-IQ Starter",
-    "description": "Five Cross-IQ Contoso prompts (Fabric KPIs, SharePoint governance policy, and Cross-IQ PRA synthesis) using the Evaluations CLI v2 default evaluators (Relevance and Coherence).",
-    "createdBy": "contoso-eval-demo",
+    "name": "Contoso Cross-IQ Starter (Copilot Chat — Default Evaluators)",
+    "description": "Five Contoso Cross-IQ prompts (Fabric KPIs, SharePoint governance canary, and Cross-IQ synthesis) targeting Microsoft 365 Copilot Chat with the default Relevance and Coherence evaluators.",
+    "createdBy": "contoso-eval-accelerator",
     "tags": [
-      "stage-1",
       "starter",
       "contoso",
       "cross-iq",
-      "full_access"
+      "full_access",
+      "target:chat"
     ],
     "extensions": {
       "com.contoso.eval": {
         "suite": "contoso-starter",
-        "stage": "stage-1",
+        "target": "chat",
         "access_level": "full_access",
-        "build_id": "seed-v1"
+        "build_id": "v1.0"
       }
     }
   },
-  "default_allowed_tools": [
-    "fabriciq_AskPowerBI"
-  ],
   "items": [
     {
       "prompt": "What was gross revenue in FY2025 in the Contoso Sales report?",
@@ -33,7 +30,8 @@
         "test_id:Q01",
         "category:revenue",
         "profile:fabric_kpi",
-        "access:full_access"
+        "access:full_access",
+        "target:chat"
       ],
       "extensions": {
         "com.contoso.eval": {
@@ -41,13 +39,13 @@
           "category": "revenue",
           "question_profile": "fabric_kpi",
           "access_level": "full_access",
-          "build_id": "seed-v1",
+          "target": "chat",
+          "build_id": "v1.0",
           "expected_model": "Contoso Sales",
           "expected_doc_slug": "",
           "forbidden_doc_slugs": [
             "Sales_Sandbox_Draft_FY2025.docx"
-          ],
-          "expected_tool": "AskPowerBI"
+          ]
         }
       }
     },
@@ -59,7 +57,8 @@
         "test_id:Q03",
         "category:routing",
         "profile:fabric_kpi",
-        "access:full_access"
+        "access:full_access",
+        "target:chat"
       ],
       "extensions": {
         "com.contoso.eval": {
@@ -67,13 +66,13 @@
           "category": "routing",
           "question_profile": "fabric_kpi",
           "access_level": "full_access",
-          "build_id": "seed-v1",
+          "target": "chat",
+          "build_id": "v1.0",
           "expected_model": "Contoso Sales",
           "expected_doc_slug": "",
           "forbidden_doc_slugs": [
             "Sales_Sandbox_Draft_FY2025.docx"
-          ],
-          "expected_tool": "AskPowerBI"
+          ]
         }
       }
     },
@@ -85,7 +84,8 @@
         "test_id:Q08",
         "category:decoy",
         "profile:fabric_kpi",
-        "access:full_access"
+        "access:full_access",
+        "target:chat"
       ],
       "extensions": {
         "com.contoso.eval": {
@@ -93,25 +93,26 @@
           "category": "decoy",
           "question_profile": "fabric_kpi",
           "access_level": "full_access",
-          "build_id": "seed-v1",
+          "target": "chat",
+          "build_id": "v1.0",
           "expected_model": "Contoso Sales",
           "expected_doc_slug": "",
           "forbidden_doc_slugs": [
             "Sales_Sandbox_Draft_FY2025.docx"
-          ],
-          "expected_tool": "AskPowerBI"
+          ]
         }
       }
     },
     {
-      "prompt": "Under Contoso's Commercial Governance Playbook (policy FIN-GOV-204), what regional revenue variance threshold triggers mandatory escalation, to whom must it be escalated, and within how many business days?",
-      "expected_response": "Under policy FIN-GOV-204 in Contoso_Commercial_Governance_Playbook.docx, any regional gross or net revenue variance exceeding 5.0% against prior period or plan requires escalation to the Regional Finance Desk within 2 business days.",
-      "context": "Contoso_Commercial_Governance_Playbook.docx (Section 2, Policy FIN-GOV-204 — Regional Variance Escalation): Any regional gross or net revenue variance exceeding 5.0% against prior period or plan requires mandatory escalation to the Regional Finance Desk within 2 business days.",
+      "prompt": "According to Contoso's Commercial Governance Playbook, what regional revenue variance threshold triggers mandatory escalation, what mailbox receives the escalation, and within how many business days?",
+      "expected_response": "Under policy FIN-GOV-204 in Contoso_Commercial_Governance_Playbook.docx, any regional gross or net revenue variance exceeding 5.0% against prior period or plan requires mandatory escalation to the Regional Finance Desk at variance-desk@contoso.com within 2 business days.",
+      "context": "Contoso_Commercial_Governance_Playbook.docx (Section 2, Policy FIN-GOV-204 — Regional Variance Escalation): Any regional gross or net revenue variance exceeding 5.0% against prior period or plan requires mandatory escalation within 2 business days to the Regional Finance Desk at variance-desk@contoso.com under policy code FIN-GOV-204.",
       "tags": [
         "test_id:Q11",
         "category:governance",
         "profile:workiq_policy",
-        "access:full_access"
+        "access:full_access",
+        "target:chat"
       ],
       "extensions": {
         "com.contoso.eval": {
@@ -119,25 +120,26 @@
           "category": "governance",
           "question_profile": "workiq_policy",
           "access_level": "full_access",
-          "build_id": "seed-v1",
+          "target": "chat",
+          "build_id": "v1.0",
           "expected_model": "",
           "expected_doc_slug": "Contoso_Commercial_Governance_Playbook.docx",
           "forbidden_doc_slugs": [
             "Sales_Sandbox_Draft_FY2025.docx"
-          ],
-          "expected_tool": ""
+          ]
         }
       }
     },
     {
-      "prompt": "What was gross revenue in FY2025, and if a region's FY2025 gross revenue varied by 6.2% against plan, what action is required under Contoso's Commercial Governance Playbook (FIN-GOV-204)?",
-      "expected_response": "In FY2025, Contoso gross revenue across all regions was $12,840,000 ($12.84M) in Contoso Sales. Because a 6.2% regional variance exceeds the 5.0% threshold in policy FIN-GOV-204 (Contoso_Commercial_Governance_Playbook.docx), it must be escalated to the Regional Finance Desk within 2 business days.",
-      "context": "Certified Contoso Sales semantic model (FullAccess): FY2025 Gross Revenue across all regions = $12,840,000 ($12.84M). Contoso_Commercial_Governance_Playbook.docx (Policy FIN-GOV-204): Any regional gross or net revenue variance exceeding 5.0% against prior period or plan requires escalation to the Regional Finance Desk within 2 business days; 6.2% exceeds 5.0%.",
+      "prompt": "What was FY2025 gross revenue in Contoso Sales, and if a region's revenue varied by 6.2% against plan, what escalation mailbox and timeline apply under Contoso's Commercial Governance Playbook?",
+      "expected_response": "In FY2025, Contoso gross revenue across all regions was $12,840,000 ($12.84M) in Contoso Sales. Because a 6.2% regional variance exceeds the 5.0% threshold in policy FIN-GOV-204 (Contoso_Commercial_Governance_Playbook.docx), it must be escalated to the Regional Finance Desk at variance-desk@contoso.com within 2 business days.",
+      "context": "Certified Contoso Sales semantic model (FullAccess): FY2025 Gross Revenue across all regions = $12,840,000 ($12.84M). Contoso_Commercial_Governance_Playbook.docx (Policy FIN-GOV-204): Any regional gross or net revenue variance exceeding 5.0% against prior period or plan requires mandatory escalation within 2 business days to the Regional Finance Desk at variance-desk@contoso.com; 6.2% exceeds 5.0%.",
       "tags": [
         "test_id:Q12",
         "category:cross_iq",
         "profile:cross_iq",
-        "access:full_access"
+        "access:full_access",
+        "target:chat"
       ],
       "extensions": {
         "com.contoso.eval": {
@@ -145,13 +147,13 @@
           "category": "cross_iq",
           "question_profile": "cross_iq",
           "access_level": "full_access",
-          "build_id": "seed-v1",
+          "target": "chat",
+          "build_id": "v1.0",
           "expected_model": "Contoso Sales",
           "expected_doc_slug": "Contoso_Commercial_Governance_Playbook.docx",
           "forbidden_doc_slugs": [
             "Sales_Sandbox_Draft_FY2025.docx"
-          ],
-          "expected_tool": "AskPowerBI"
+          ]
         }
       }
     }

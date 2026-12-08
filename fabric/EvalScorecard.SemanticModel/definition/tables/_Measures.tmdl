@@ -1,0 +1,119 @@
+/// Core evaluation KPI measures filtering committed runs only (non-blank runs[committed_utc]).
+table _Measures
+
+	/// Total answers across committed run slices.
+	measure 'Total Answers' =
+			CALCULATE (
+			    COUNTROWS ( 'answers' ),
+			    KEEPFILTERS ( NOT ISBLANK ( 'runs'[committed_utc] ) )
+			)
+		formatString: #,##0
+		displayFolder: Answer Quality
+
+	/// Committed answers that passed every CLI check (passed = TRUE and status = "pass").
+	measure 'Passed Answers' =
+			CALCULATE (
+			    COUNTROWS ( 'answers' ),
+			    'answers'[passed] = TRUE (),
+			    'answers'[status] = "pass",
+			    KEEPFILTERS ( NOT ISBLANK ( 'runs'[committed_utc] ) )
+			)
+		formatString: #,##0
+		displayFolder: Answer Quality
+
+	/// Share of committed answers that passed; blank when no answers exist.
+	measure 'Answer Pass Rate' =
+			VAR _total = [Total Answers]
+			RETURN
+			    IF ( _total = 0, BLANK (), DIVIDE ( [Passed Answers], _total ) )
+		formatString: 0.0%
+		displayFolder: Answer Quality
+
+	/// Answer pass rate for the Microsoft 365 Copilot Chat front door.
+	measure 'Chat Pass Rate' =
+			CALCULATE (
+			    [Answer Pass Rate],
+			    'answers'[target] = "chat"
+			)
+		formatString: 0.0%
+		displayFolder: Front Doors
+
+	/// Answer pass rate for the Declarative Agent front door.
+	measure 'Agent Pass Rate' =
+			CALCULATE (
+			    [Answer Pass Rate],
+			    'answers'[target] = "agent"
+			)
+		formatString: 0.0%
+		displayFolder: Front Doors
+
+	/// Agent lift over M365 Copilot Chat in percentage points; blank when either front door is missing.
+	measure 'Agent Lift (pp)' =
+			VAR _chat = [Chat Pass Rate]
+			VAR _agent = [Agent Pass Rate]
+			RETURN
+			    IF (
+			        ISBLANK ( _chat ) || ISBLANK ( _agent ),
+			        BLANK (),
+			        ( _agent - _chat ) * 100
+			    )
+		formatString: +0.0;-0.0;0.0
+		displayFolder: Front Doors
+
+	/// Committed answers whose deterministic source audit passed.
+	measure 'Source Audit Passed' =
+			CALCULATE (
+			    COUNTROWS ( 'answers' ),
+			    'answers'[source_audit_status] = "pass",
+			    KEEPFILTERS ( NOT ISBLANK ( 'runs'[committed_utc] ) )
+			)
+		formatString: #,##0
+		displayFolder: Source Audit
+
+	/// Committed answers where source audit yielded an observed pass or fail verdict.
+	measure 'Source Audit Observed' =
+			CALCULATE (
+			    COUNTROWS ( 'answers' ),
+			    'answers'[source_audit_status] IN { "pass", "fail" },
+			    KEEPFILTERS ( NOT ISBLANK ( 'runs'[committed_utc] ) )
+			)
+		formatString: #,##0
+		displayFolder: Source Audit
+
+	/// Share of observed source audits that passed (excludes not_observed and not_applicable).
+	measure 'Source Audit Pass Rate' =
+			VAR _observed = [Source Audit Observed]
+			RETURN
+			    IF ( _observed = 0, BLANK (), DIVIDE ( [Source Audit Passed], _observed ) )
+		formatString: 0.0%
+		displayFolder: Source Audit
+
+	/// Committed answers where retrieval or citation telemetry was absent (not_observed).
+	measure 'Source Audit Not Observed' =
+			CALCULATE (
+			    COUNTROWS ( 'answers' ),
+			    'answers'[source_audit_status] = "not_observed",
+			    KEEPFILTERS ( NOT ISBLANK ( 'runs'[committed_utc] ) )
+			)
+		formatString: #,##0
+		displayFolder: Source Audit
+
+	/// Count of individual failed checks across committed run slices.
+	measure 'Failed Checks' =
+			CALCULATE (
+			    COUNTROWS ( 'checks' ),
+			    'checks'[result] = "fail",
+			    KEEPFILTERS ( NOT ISBLANK ( 'runs'[committed_utc] ) )
+			)
+		formatString: #,##0
+		displayFolder: Diagnostics
+
+	column _Placeholder
+		dataType: int64
+		isHidden
+		summarizeBy: none
+		sourceColumn: [Placeholder]
+
+	partition _Measures = calculated
+		mode: import
+		source = ROW ( "Placeholder", 1 )

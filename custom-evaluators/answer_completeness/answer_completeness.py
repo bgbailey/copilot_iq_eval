@@ -1,8 +1,8 @@
 """LLM rubric evaluator: checks measure, period, scope, and figure completeness (1-5).
 
-Portable across @microsoft/m365-copilot-eval 2.0.0-preview2 (`judge` injection across
-Azure OpenAI and GitHub Copilot judge backends) while preserving backward compatibility
-with CLI v1 (`1.18.0`/`1.19.0` `model_config` injection via kwargs).
+Portable across @microsoft/m365-copilot-eval@preview (`judge` injection across
+Azure OpenAI and GitHub Copilot judge backends) with fallback support for
+explicit `model_config` injection via kwargs.
 """
 import json
 import re
@@ -33,7 +33,7 @@ class AnswerCompletenessEvaluator:
         if not legacy_config:
             self._init_error = (
                 "INCONCLUSIVE: answer_completeness requires a configured judge "
-                "(set AZURE_AI_OPENAI_ENDPOINT and AZURE_AI_API_VERSION, or use CLI v2 judge injection)"
+                "(set AZURE_AI_OPENAI_ENDPOINT and AZURE_AI_API_VERSION, or run with `runevals` judge injection)"
             )
             return
         from promptflow.client import load_flow
