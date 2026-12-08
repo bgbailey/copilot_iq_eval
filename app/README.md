@@ -8,13 +8,18 @@ A standard **Microsoft Fabric Apps (`@microsoft/rayfin`)** scorecard that reads 
 
 | Tab | What it shows |
 |---|---|
-| **Runs** | KPI summary (latest pass rate + 95% Wilson CI, `pass^3`, access levels, completeness status), pass-rate trend across runs, and **Baseline vs Candidate** paired comparison (per-access-level pass rates, exact two-sided McNemar p-value, and improved/regressed `test_id` flips; blocked with a warning if either run is incomplete). |
-| **Questions** | Filterable table by run, access level (`full_access` / `emea`), category, or status (`pass`, `fail`, `partial`, `error`). Expand any row to inspect Prompt, Expected vs Agent Response, Truth DAX, per-evaluator scores (`numeric_match`, `forbidden_terms`, `Relevance`, `Coherence`, `Similarity`, `Groundedness`, `Citations`) with thresholds and reasons, plus an optional **Verify Truth DAX Live** check through the delegated `sales` semantic model connector. |
-| **Review** | Saved `ReviewNote` records filterable by run or question, plus a form to record a verdict (`approved`, `needs_model_fix`, `investigating`) with comment and reviewer email. |
+| **Runs** | Executive KPI cards (Latest Answer Pass Rate + 95% Wilson CI, `pass^3` reliability, **Grounded Artifact Audit** across Work IQ + Fabric IQ, and Run Completeness & Judge Backend), pass-rate trend, **Paired Baseline vs. Candidate** comparison (exact two-sided McNemar `p`, per-access-level delta, and per-question flips), and **Judge Tier Value Comparison** across an identical frozen response cohort (**Tier 1 `$0` Deterministic & Telemetry**, **Tier 2 GitHub Copilot Judge**, **Tier 3 Microsoft Foundry `gpt-5-mini` + custom `.prompty`**). |
+| **Call Graph & Grounding** | End-to-end 5-stage waterfall (`a2a_turn` → Work IQ `OneDriveAndSharePoint` retrieval & text extracts → CLI v2 MCP `inputs.arguments` → Fabric `SemanticModelLogs` `EventText` DAX, `ExecutingUser` RLS identity, Wall `DurationMs` vs. VertiPaq `CpuTimeMs` → parsed Markdown citations) plus proportional timing bar (`attributed_fabric_dax_ms` vs. `non_dax_turn_elapsed_ms`). |
+| **Questions** | Filterable by run, access level (`full_access` / `emea`), profile (`fabric_kpi`, `workiq_policy`, `cross_iq`, `restraint`), answer verdict, and artifact audit status. Expand any row to inspect **CLI Answer Graders (`layer = answer_cli`)** separately from **Post-Run Artifact & Telemetry Checks (`layer = artifact_postrun`)**, run **Verify Truth DAX Live**, or click **Inspect Full Call Graph →**. |
+| **Review** | Saved `ReviewNote` records filterable by run or question, plus human-in-the-loop sign-off (`approved`, `needs_model_fix`, `investigating`) persisted to MSSQL with `@role` admin + email enforcement. |
+
+## Lakehouse (`eval_lh`) Connector Contract & Rolling-Upgrade Safety
+
+`rayfin/connectors/evals/` binds five `dbo` tables on `eval_lh`'s SQL analytics endpoint: `eval_expected`, `eval_runs`, `eval_items`, `eval_scores`, and `eval_spans`. `eval_spans` is loaded lazily per selected `run_id`, and `dataClient.ts` automatically falls back to the baseline M6 column set (`eval_spans = []`) if connected to an older `eval_lh` schema during rolling upgrades.
 
 ## Run Locally (Rayfin Local / Sample Mode)
 
-Without Fabric environment variables, the app automatically loads the built-in synthetic Contoso sample (`run-baseline-001` vs `run-tuned-001` across `full_access` and `emea` × 3 repeats) and displays a **Sample data (Rayfin Local)** badge.
+Without Fabric environment variables, the app automatically loads the built-in synthetic Contoso sample (`run-baseline-001` vs `run-tuned-001` across `Q01`–`Q14` × `full_access` and `emea` × 3 repeats, plus the frozen-response runs `run-tier1-det`, `run-tier2-ghcp`, `run-tier3-foundry` and full `eval_spans` call-graph rows) and displays a **Sample data (Rayfin Local)** badge.
 
 ```powershell
 cd app

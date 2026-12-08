@@ -1,15 +1,62 @@
 import type {
   AccessLevelComparison,
+  ArtifactAuditSummary,
   EvalItemRow,
   EvalRunRow,
+  EvalScoreRow,
+  JudgeTierComparison,
   PassPowKMetric,
   QuestionFlip,
   RunComparison,
   RunSummary,
+  TierCatchCategory,
+  TierTrialRow,
   WilsonInterval,
 } from './types';
 
 const Z_95 = 1.959963984540054;
+
+/**
+ * Deduplicate trial rows strictly by (run_id, access_level, repeat, test_id).
+ * Guarantees quality pass rates, Wilson CIs, pass^k, and exact McNemar p
+ * are never inflated by eval_spans or post-run artifact score rows.
+ */
+export function dedupeTrialItems(items: EvalItemRow[]): EvalItemRow[] {
+  const seen = new Map<string, EvalItemRow>();
+  for (const item of items) {
+    const key = `${item.run_id}::${item.access_level}::${item.repeat}::${item.test_id}`;
+    if (!seen.has(key)) {
+      seen.set(key, item);
+    }
+  }
+  return [...seen.values()];
+}
+
+export function summarizeArtifactAudit(items: EvalItemRow[]): ArtifactAuditSummary {
+  const unique = dedupeTrialItems(items);
+  let passCount = 0;
+  let failCount = 0;
+  let unverifiedCount = 0;
+  let notApplicableCount = 0;
+
+  for (const item of unique) {
+    if (item.artifact_audit_status === 'pass') passCount += 1;
+    else if (item.artifact_audit_status === 'fail') failCount += 1;
+    else if (item.artifact_audit_status === 'not_applicable') notApplicableCount += 1;
+    else unverifiedCount += 1;
+  }
+
+  const auditedCount = passCount + failCount;
+  return {
+    passCount,
+    failCount,
+    unverifiedCount,
+    notApplicableCount,
+    auditedCount,
+    totalItems: unique.length,
+    rate: auditedCount > 0 ? passCount / auditedCount : null,
+  };
+}
 
 export function wilsonInterval(passed: number, total: number, z = Z_95): WilsonInterval {
   if (total <= 0) {
@@ -40,12 +87,13 @@ export function passPowK(items: EvalItemRow[], complete: boolean): PassPowKMetri
       blockedReason: 'Run is incomplete; pass^k requires every expected repeat.',
     };
   }
-  if (items.length === 0) {
+  const unique = dedupeTrialItems(items);
+  if (unique.length === 0) {
     return { value: null, k: 0, passedAll: 0, totalGroups: 0, blockedReason: 'No items in run.' };
   }
 
   const groups = new Map<string, EvalItemRow[]>();
-  for (const item of items) {
+  for (const item of unique) {
     const key = `${item.access_level}::${item.test_id}`;
     const list = groups.get(key) ?? [];
     list.push(item);
@@ -95,6 +143,7 @@ export function mcnemarExactP(b: number, c: number): number {
 }
 
 export function summarizeRuns(runs: EvalRunRow[], items: EvalItemRow[]): RunSummary[] {
+  const uniqueItems = dedupeTrialItems(items);
   const runsById = new Map<string, EvalRunRow[]>();
   for (const row of runs) {
     const list = runsById.get(row.run_id) ?? [];
@@ -103,7 +152,7 @@ export function summarizeRuns(runs: EvalRunRow[], items: EvalItemRow[]): RunSumm
   }
 
   const itemsByRun = new Map<string, EvalItemRow[]>();
-  for (const item of items) {
+  for (const item of uniqueItems) {
     const list = itemsByRun.get(item.run_id) ?? [];
     list.push(item);
     itemsByRun.set(item.run_id, list);
@@ -131,12 +180,15 @@ export function summarizeRuns(runs: EvalRunRow[], items: EvalItemRow[]): RunSumm
       cliVersion: first?.cli_version ?? '',
       judgeBackend: first?.judge_backend ?? '',
       judgeModel: first?.judge_model ?? '',
+      telemetryMode: first?.telemetry_mode ?? '',
+      monitoringStatus: first?.monitoring_status ?? '',
       accessLevels,
       repeats,
       items: totalItems,
       passed: totalPassed,
       wilson: wilsonInterval(totalPassed, totalItems),
       passPowK: passPowK(runItems, complete),
+      artifactAudit: summarizeArtifactAudit(runItems),
       complete,
     });
   }
@@ -150,10 +202,11 @@ export function compareRuns(
   runs: EvalRunRow[],
   items: EvalItemRow[],
 ): RunComparison {
+  const uniqueItems = dedupeTrialItems(items);
   const baseRunRows = runs.filter((r) => r.run_id === baselineRunId);
   const candRunRows = runs.filter((r) => r.run_id === candidateRunId);
-  const baseItems = items.filter((i) => i.run_id === baselineRunId);
-  const candItems = items.filter((i) => i.run_id === candidateRunId);
+  const baseItems = uniqueItems.filter((i) => i.run_id === baselineRunId);
+  const candItems = uniqueItems.filter((i) => i.run_id === candidateRunId);
 
   const baselineComplete = baseRunRows.length > 0 && baseRunRows.every((r) => r.complete);
   const candidateComplete = candRunRows.length > 0 && candRunRows.every((r) => r.complete);
@@ -162,6 +215,8 @@ export function compareRuns(
   const candPassed = candItems.filter((i) => i.passed && i.status === 'pass').length;
   const baselineWilson = wilsonInterval(basePassed, baseItems.length);
   const candidateWilson = wilsonInterval(candPassed, candItems.length);
+  const baselineAudit = summarizeArtifactAudit(baseItems);
+  const candidateAudit = summarizeArtifactAudit(candItems);
 
   const allAccess = [
     ...new Set([...baseItems.map((i) => i.access_level), ...candItems.map((i) => i.access_level)]),
@@ -202,6 +257,8 @@ export function compareRuns(
       candidateComplete,
       baselineWilson,
       candidateWilson,
+      baselineAudit,
+      candidateAudit,
       deltaPassRate: null,
       pairedTrials: 0,
       improvedTrials: 0,
@@ -246,17 +303,22 @@ export function compareRuns(
     const sample = cList[0] ?? bList[0];
     const bPass = bList.filter((i) => i.passed && i.status === 'pass').length;
     const cPass = cList.filter((i) => i.passed && i.status === 'pass').length;
+    const bAuditPass = bList.filter((i) => i.artifact_audit_status === 'pass').length;
+    const cAuditPass = cList.filter((i) => i.artifact_audit_status === 'pass').length;
     const direction: QuestionFlip['direction'] =
       cPass > bPass ? 'improved' : cPass < bPass ? 'regressed' : 'unchanged';
     return {
       accessLevel,
       testId,
       category: sample?.category ?? '',
+      questionProfile: sample?.question_profile ?? 'fabric_kpi',
       prompt: sample?.prompt ?? '',
       baselinePassed: bPass,
       baselineTotal: bList.length,
       candidatePassed: cPass,
       candidateTotal: cList.length,
+      baselineAuditPass: bAuditPass,
+      candidateAuditPass: cAuditPass,
       direction,
     };
   });
@@ -265,11 +327,13 @@ export function compareRuns(
     baselineRunId,
     candidateRunId,
     blocked: false,
-    blockReason: null,
+    blockReason,
     baselineComplete,
     candidateComplete,
     baselineWilson,
     candidateWilson,
+    baselineAudit,
+    candidateAudit,
     deltaPassRate: candidateWilson.rate - baselineWilson.rate,
     pairedTrials,
     improvedTrials,
@@ -277,6 +341,156 @@ export function compareRuns(
     mcnemarP: mcnemarExactP(improvedTrials, regressedTrials),
     byAccessLevel,
     flips,
+  };
+}
+
+function summarizeFailingReason(
+  scores: EvalScoreRow[],
+  passed: boolean,
+): string {
+  const cliScores = scores.filter((s) => s.layer === 'answer_cli');
+  const postScores = scores.filter((s) => s.layer === 'artifact_postrun');
+  const failingCli = cliScores.find((s) => s.result !== 'pass');
+  if (failingCli) {
+    return `${failingCli.evaluator}: ${failingCli.reason}`;
+  }
+  const failingPost = postScores.find((s) => s.result !== 'pass');
+  if (!passed && failingPost) {
+    return `${failingPost.evaluator}: ${failingPost.reason}`;
+  }
+  if (passed) {
+    const keyPass = cliScores[cliScores.length - 1] ?? postScores[0];
+    return keyPass ? `Passed (${cliScores.length} CLI checks)` : 'Passed';
+  }
+  return 'Failed';
+}
+
+export function compareJudgeTiers(
+  tier1RunId: string,
+  tier2RunId: string,
+  tier3RunId: string,
+  runs: EvalRunRow[],
+  items: EvalItemRow[],
+  scores: EvalScoreRow[],
+): JudgeTierComparison | null {
+  if (!tier1RunId || !tier2RunId || !tier3RunId) return null;
+  const uniqueItems = dedupeTrialItems(items);
+  const t1Items = uniqueItems.filter((i) => i.run_id === tier1RunId);
+  const t2Items = uniqueItems.filter((i) => i.run_id === tier2RunId);
+  const t3Items = uniqueItems.filter((i) => i.run_id === tier3RunId);
+
+  if (t1Items.length === 0 || t2Items.length === 0 || t3Items.length === 0) {
+    return null;
+  }
+
+  const scoreMap = new Map<string, EvalScoreRow[]>();
+  for (const sc of scores) {
+    if (sc.run_id !== tier1RunId && sc.run_id !== tier2RunId && sc.run_id !== tier3RunId) continue;
+    const k = `${sc.run_id}::${sc.access_level}::${sc.repeat}::${sc.test_id}`;
+    const list = scoreMap.get(k) ?? [];
+    list.push(sc);
+    scoreMap.set(k, list);
+  }
+
+  const mapByTrial = (list: EvalItemRow[]) => {
+    const m = new Map<string, EvalItemRow>();
+    for (const i of list) m.set(`${i.access_level}::${i.repeat}::${i.test_id}`, i);
+    return m;
+  };
+
+  const m1 = mapByTrial(t1Items);
+  const m2 = mapByTrial(t2Items);
+  const m3 = mapByTrial(t3Items);
+
+  const sharedKeys = [...m1.keys()].filter((k) => m2.has(k) && m3.has(k)).sort();
+  if (sharedKeys.length === 0) return null;
+
+  let frozenCohortVerified = true;
+  let tier1Unique = 0;
+  let tier2Unique = 0;
+  let tier3Unique = 0;
+
+  const rows: TierTrialRow[] = sharedKeys.map((k) => {
+    const i1 = m1.get(k)!;
+    const i2 = m2.get(k)!;
+    const i3 = m3.get(k)!;
+
+    if (i1.response !== i2.response || i2.response !== i3.response) {
+      frozenCohortVerified = false;
+    }
+
+    const p1 = i1.passed && i1.status === 'pass';
+    const p2 = i2.passed && i2.status === 'pass';
+    const p3 = i3.passed && i3.status === 'pass';
+
+    let caughtBy: TierCatchCategory = 'mixed';
+    if (p1 && p2 && p3) {
+      caughtBy = 'all_pass';
+    } else if (!p1) {
+      caughtBy = 'tier1';
+      tier1Unique += 1;
+    } else if (p1 && !p2) {
+      caughtBy = 'tier2_unique';
+      tier2Unique += 1;
+    } else if (p1 && p2 && !p3) {
+      caughtBy = 'tier3_unique';
+      tier3Unique += 1;
+    }
+
+    const s1 = scoreMap.get(`${tier1RunId}::${k}`) ?? [];
+    const s2 = scoreMap.get(`${tier2RunId}::${k}`) ?? [];
+    const s3 = scoreMap.get(`${tier3RunId}::${k}`) ?? [];
+
+    return {
+      accessLevel: i3.access_level,
+      repeat: i3.repeat,
+      testId: i3.test_id,
+      category: i3.category,
+      questionProfile: i3.question_profile,
+      prompt: i3.prompt,
+      response: i3.response,
+      expectedResponse: i3.expected_response,
+      artifactAuditStatus: i3.artifact_audit_status,
+      tier1Passed: p1,
+      tier2Passed: p2,
+      tier3Passed: p3,
+      tier1Reason: summarizeFailingReason(s1, p1),
+      tier2Reason: summarizeFailingReason(s2, p2),
+      tier3Reason: summarizeFailingReason(s3, p3),
+      caughtBy,
+    };
+  });
+
+  rows.sort(
+    (a, b) =>
+      a.testId.localeCompare(b.testId) ||
+      a.accessLevel.localeCompare(b.accessLevel) ||
+      a.repeat - b.repeat,
+  );
+
+  const metaFor = (runId: string, list: EvalItemRow[], uniqueCatches: number) => {
+    const rRow = runs.find((r) => r.run_id === runId);
+    const passed = list.filter((i) => i.passed && i.status === 'pass').length;
+    const wilson = wilsonInterval(passed, list.length);
+    return {
+      runId,
+      judgeBackend: rRow?.judge_backend || 'code-only',
+      judgeModel: rRow?.judge_model || 'deterministic',
+      wilson,
+      caughtFailures: list.length - passed,
+      uniqueCatches,
+      artifactAudit: summarizeArtifactAudit(list),
+    };
+  };
+
+  return {
+    available: true,
+    frozenCohortVerified,
+    pairedCount: rows.length,
+    tier1: metaFor(tier1RunId, t1Items, tier1Unique),
+    tier2: metaFor(tier2RunId, t2Items, tier2Unique),
+    tier3: metaFor(tier3RunId, t3Items, tier3Unique),
+    rows,
   };
 }
 
@@ -289,4 +503,10 @@ export function fmtSignedPct(delta: number | null): string {
   if (delta === null || !Number.isFinite(delta)) return '—';
   const sign = delta > 0 ? '+' : '';
   return `${sign}${(delta * 100).toFixed(1)} pp`;
+}
+
+export function fmtMs(ms: number | null): string {
+  if (ms === null || !Number.isFinite(ms)) return '—';
+  if (ms >= 1000) return `${(ms / 1000).toFixed(2)} s (${Math.round(ms).toLocaleString()} ms)`;
+  return `${Math.round(ms).toLocaleString()} ms`;
 }

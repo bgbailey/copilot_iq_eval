@@ -3,11 +3,7 @@ name: answer_completeness
 description: Scores whether a business-data answer states the measure, period, scope, and numeric figure (1-5).
 model:
   api: chat
-  parameters:
-    temperature: 0.0
-    max_tokens: 300
-    response_format:
-      type: json_object
+  parameters: {}
 inputs:
   user_prompt:
     type: string

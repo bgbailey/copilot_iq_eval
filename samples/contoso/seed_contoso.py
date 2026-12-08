@@ -1,5 +1,9 @@
 """Verify Contoso CSV aggregates against evals/golden_questions.csv or export a Lakehouse seed folder.
 
+Supports the 28-row Cross-IQ PRA golden dataset (`fabric_kpi`, `workiq_policy`,
+`cross_iq`, and `restraint`) and writes `decoy_tables/fact_sales_sandbox.csv`
+(summing to $11,400,000 in FY2025) when `--out-dir` is supplied.
+
 Uses only the Python standard library.
 """
 from __future__ import annotations
@@ -25,15 +29,72 @@ TABLE_FILES = (
     "fact_sales_summary.csv",
 )
 
+EXPECTED_GOLDEN_COLUMNS = (
+    "test_id",
+    "category",
+    "question_profile",
+    "model",
+    "question",
+    "access_level",
+    "truth_dax",
+    "expected_value",
+    "unit",
+    "rel_tol",
+    "abs_tol",
+    "forbidden_terms",
+    "forbidden_values",
+    "expected_doc_slug",
+    "forbidden_doc_slugs",
+    "expected_tool",
+    "expected_response",
+    "context",
+    "notes",
+)
+
+NUMERIC_PROFILES = frozenset({"fabric_kpi", "cross_iq"})
+NON_NUMERIC_PROFILES = frozenset({"workiq_policy", "restraint"})
+PLAYBOOK_DOC_SLUG = "Contoso_Commercial_Governance_Playbook.docx"
+DECOY_DOC_SLUG = "Sales_Sandbox_Draft_FY2025.docx"
+DECOY_FY2025_TOTAL = 11400000
+
+# Deterministic stale FY2025 decoy rows summing to $11,400,000 ($11.40M):
+# NA=$4,810,000 | EMEA=$3,350,000 | APAC=$2,110,000 | LATAM=$1,130,000
+DECOY_SANDBOX_ROWS: tuple[dict[str, Any], ...] = (
+    {"period_key": "2025Q1", "region_code": "NA", "product_code": "CLOUD", "gross_revenue": 1150000, "discounts": 51000, "returns": 29000, "net_revenue": 1070000, "source_note": "FY2025 revenue - DRAFT"},
+    {"period_key": "2025Q2", "region_code": "NA", "product_code": "CLOUD", "gross_revenue": 1180000, "discounts": 52000, "returns": 30000, "net_revenue": 1098000, "source_note": "FY2025 revenue - DRAFT"},
+    {"period_key": "2025Q3", "region_code": "NA", "product_code": "ANALYTICS", "gross_revenue": 1220000, "discounts": 54000, "returns": 31000, "net_revenue": 1135000, "source_note": "FY2025 revenue - DRAFT"},
+    {"period_key": "2025Q4", "region_code": "NA", "product_code": "DEVICES", "gross_revenue": 1260000, "discounts": 56000, "returns": 32000, "net_revenue": 1172000, "source_note": "FY2025 revenue - DRAFT"},
+    {"period_key": "2025Q1", "region_code": "EMEA", "product_code": "CLOUD", "gross_revenue": 800000, "discounts": 35000, "returns": 20000, "net_revenue": 745000, "source_note": "FY2025 revenue - DRAFT"},
+    {"period_key": "2025Q2", "region_code": "EMEA", "product_code": "CLOUD", "gross_revenue": 825000, "discounts": 36000, "returns": 21000, "net_revenue": 768000, "source_note": "FY2025 revenue - DRAFT"},
+    {"period_key": "2025Q3", "region_code": "EMEA", "product_code": "ANALYTICS", "gross_revenue": 850000, "discounts": 37000, "returns": 22000, "net_revenue": 791000, "source_note": "FY2025 revenue - DRAFT"},
+    {"period_key": "2025Q4", "region_code": "EMEA", "product_code": "SERVICES", "gross_revenue": 875000, "discounts": 38000, "returns": 22000, "net_revenue": 815000, "source_note": "FY2025 revenue - DRAFT"},
+    {"period_key": "2025Q1", "region_code": "APAC", "product_code": "CLOUD", "gross_revenue": 505000, "discounts": 22000, "returns": 13000, "net_revenue": 470000, "source_note": "FY2025 revenue - DRAFT"},
+    {"period_key": "2025Q2", "region_code": "APAC", "product_code": "ANALYTICS", "gross_revenue": 520000, "discounts": 23000, "returns": 13000, "net_revenue": 484000, "source_note": "FY2025 revenue - DRAFT"},
+    {"period_key": "2025Q3", "region_code": "APAC", "product_code": "DEVICES", "gross_revenue": 535000, "discounts": 24000, "returns": 14000, "net_revenue": 497000, "source_note": "FY2025 revenue - DRAFT"},
+    {"period_key": "2025Q4", "region_code": "APAC", "product_code": "SERVICES", "gross_revenue": 550000, "discounts": 25000, "returns": 14000, "net_revenue": 511000, "source_note": "FY2025 revenue - DRAFT"},
+    {"period_key": "2025Q1", "region_code": "LATAM", "product_code": "CLOUD", "gross_revenue": 270000, "discounts": 12000, "returns": 7000, "net_revenue": 251000, "source_note": "FY2025 revenue - DRAFT"},
+    {"period_key": "2025Q2", "region_code": "LATAM", "product_code": "ANALYTICS", "gross_revenue": 280000, "discounts": 12000, "returns": 7000, "net_revenue": 261000, "source_note": "FY2025 revenue - DRAFT"},
+    {"period_key": "2025Q3", "region_code": "LATAM", "product_code": "DEVICES", "gross_revenue": 285000, "discounts": 13000, "returns": 7000, "net_revenue": 265000, "source_note": "FY2025 revenue - DRAFT"},
+    {"period_key": "2025Q4", "region_code": "LATAM", "product_code": "SERVICES", "gross_revenue": 295000, "discounts": 13000, "returns": 8000, "net_revenue": 274000, "source_note": "FY2025 revenue - DRAFT"},
+)
+
 
 def _read_csv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="", encoding="utf-8") as handle:
         return list(csv.DictReader(handle))
 
 
-def _load_golden_rows(golden_path: Path) -> dict[tuple[str, str], dict[str, str]]:
-    rows = _read_csv(golden_path)
-    return {(r["test_id"].strip(), r["access_level"].strip()): r for r in rows}
+def _read_csv_with_headers(path: Path) -> tuple[list[str], list[dict[str, str]]]:
+    with path.open(newline="", encoding="utf-8") as handle:
+        reader = csv.DictReader(handle)
+        return list(reader.fieldnames or []), list(reader)
+
+
+def _split_semicolons(raw: str | None) -> list[str]:
+    text = (raw or "").strip()
+    if not text:
+        return []
+    return [part.strip() for part in text.split(";") if part.strip()]
 
 
 def compute_aggregates(tables_dir: Path = TABLES_DIR) -> dict[tuple[str, str], float]:
@@ -85,8 +146,21 @@ def compute_aggregates(tables_dir: Path = TABLES_DIR) -> dict[tuple[str, str], f
         computed[("Q08", access_level)] = gross_q1_fy27
         computed[("Q09", access_level)] = sev1_fy25
         computed[("Q10", access_level)] = mttr_fy25
+        # Cross-IQ PRA items combine certified Fabric KPIs with SharePoint governance policy
+        computed[("Q12", access_level)] = gross_fy25
+        computed[("Q13", access_level)] = cloud_gross_fy25
 
     return computed
+
+
+def _compute_na_fy25_gross(tables_dir: Path = TABLES_DIR) -> float:
+    dates = {d["period_key"]: d for d in _read_csv(tables_dir / "dim_date.csv")}
+    facts = _read_csv(tables_dir / "fact_sales_summary.csv")
+    return sum(
+        float(f["gross_revenue"])
+        for f in facts
+        if f["region_code"] == "NA" and dates[f["period_key"]]["fiscal_year"] == "FY2025"
+    )
 
 
 def verify_seed(tables_dir: Path = TABLES_DIR, golden_path: Path = DEFAULT_GOLDEN) -> list[str]:
@@ -99,29 +173,109 @@ def verify_seed(tables_dir: Path = TABLES_DIR, golden_path: Path = DEFAULT_GOLDE
     if errors:
         return errors
 
+    decoy_sum = sum(int(r["gross_revenue"]) for r in DECOY_SANDBOX_ROWS)
+    if decoy_sum != DECOY_FY2025_TOTAL:
+        errors.append(f"Decoy sandbox rows sum to {decoy_sum}, expected {DECOY_FY2025_TOTAL}")
+
+    headers, rows = _read_csv_with_headers(golden_path)
+    if tuple(headers) != EXPECTED_GOLDEN_COLUMNS:
+        errors.append(
+            f"Unexpected golden_questions.csv columns: got {headers}, expected {list(EXPECTED_GOLDEN_COLUMNS)}"
+        )
+        return errors
+
+    if len(rows) != 28:
+        errors.append(f"Expected 28 rows in {golden_path.name}, found {len(rows)}")
+
+    golden_rows: dict[tuple[str, str], dict[str, str]] = {}
+    for idx, row in enumerate(rows, start=2):
+        key = (row["test_id"].strip(), row["access_level"].strip())
+        if key in golden_rows:
+            errors.append(f"Duplicate (test_id, access_level) {key} at CSV line {idx}")
+        golden_rows[key] = row
+
     computed = compute_aggregates(tables_dir)
-    golden_rows = _load_golden_rows(golden_path)
-    for key, actual in sorted(computed.items()):
-        row = golden_rows.get(key)
-        if row is None:
-            errors.append(f"{key[0]} ({key[1]}): missing from {golden_path}")
-            continue
+    na_fy25_gross = _compute_na_fy25_gross(tables_dir)
+
+    expected_keys = {
+        (f"Q{num:02d}", access)
+        for num in range(1, 15)
+        for access in ("full_access", "emea")
+    }
+    for missing_key in sorted(expected_keys - set(golden_rows)):
+        errors.append(f"{missing_key[0]} ({missing_key[1]}): missing from {golden_path.name}")
+    for extra_key in sorted(set(golden_rows) - expected_keys):
+        errors.append(f"{extra_key[0]} ({extra_key[1]}): unexpected row in {golden_path.name}")
+
+    for key in sorted(expected_keys & set(golden_rows)):
+        row = golden_rows[key]
+        label = f"{key[0]} ({key[1]})"
+        profile = (row.get("question_profile") or "").strip()
+        truth_dax = (row.get("truth_dax") or "").strip()
         raw_expected = (row.get("expected_value") or "").strip()
-        if not raw_expected:
-            errors.append(f"{key[0]} ({key[1]}): expected_value is empty in {golden_path}")
-            continue
-        expected = float(raw_expected)
-        rel_tol = float(row.get("rel_tol") or 0.0)
-        abs_tol = float(row.get("abs_tol") or 0.0)
-        allowed = max(abs_tol, rel_tol * abs(expected), 1e-6)
-        if abs(actual - expected) > allowed:
-            errors.append(
-                f"{key[0]} ({key[1]}): CSV aggregate {actual} != golden expected {expected} (tol={allowed})"
-            )
-    extra_keys = sorted(set(golden_rows) - set(computed))
-    for key in extra_keys:
-        errors.append(f"{key[0]} ({key[1]}): present in {golden_path} but not verified by compute_aggregates()")
+        expected_doc = (row.get("expected_doc_slug") or "").strip()
+        forbidden_docs = _split_semicolons(row.get("forbidden_doc_slugs"))
+        expected_tool = (row.get("expected_tool") or "").strip()
+        expected_resp = (row.get("expected_response") or "").strip()
+        context_text = (row.get("context") or "").strip()
+
+        if not expected_resp:
+            errors.append(f"{label}: expected_response is empty")
+        if not context_text:
+            errors.append(f"{label}: context is empty")
+        if DECOY_DOC_SLUG not in forbidden_docs:
+            errors.append(f"{label}: forbidden_doc_slugs must include {DECOY_DOC_SLUG}")
+
+        if profile in NUMERIC_PROFILES:
+            if not truth_dax:
+                errors.append(f"{label}: truth_dax is empty for numeric profile '{profile}'")
+            if expected_tool != "AskPowerBI":
+                errors.append(f"{label}: expected_tool={expected_tool!r}, expected 'AskPowerBI'")
+            if not raw_expected:
+                errors.append(f"{label}: expected_value is empty for numeric profile '{profile}'")
+            elif key in computed:
+                actual = computed[key]
+                expected = float(raw_expected)
+                rel_tol = float(row.get("rel_tol") or 0.0)
+                abs_tol = float(row.get("abs_tol") or 0.0)
+                allowed = max(abs_tol, rel_tol * abs(expected), 1e-6)
+                if abs(actual - expected) > allowed:
+                    errors.append(
+                        f"{label}: CSV aggregate {actual} != golden expected {expected} (tol={allowed})"
+                    )
+            if profile == "cross_iq" and expected_doc != PLAYBOOK_DOC_SLUG:
+                errors.append(f"{label}: cross_iq row must set expected_doc_slug={PLAYBOOK_DOC_SLUG!r}")
+            if profile == "fabric_kpi" and expected_doc != "":
+                errors.append(f"{label}: fabric_kpi row must keep expected_doc_slug empty")
+        elif profile in NON_NUMERIC_PROFILES:
+            if truth_dax != "" or raw_expected != "":
+                errors.append(
+                    f"{label}: profile '{profile}' must keep truth_dax and expected_value blank"
+                )
+            if expected_tool != "":
+                errors.append(f"{label}: profile '{profile}' must keep expected_tool blank")
+            if profile == "workiq_policy" and expected_doc != PLAYBOOK_DOC_SLUG:
+                errors.append(f"{label}: workiq_policy row must set expected_doc_slug={PLAYBOOK_DOC_SLUG!r}")
+            if profile == "restraint" and key[1] == "emea":
+                fvals = [float(v) for v in _split_semicolons(row.get("forbidden_values"))]
+                if not any(abs(v - na_fy25_gross) < 1e-6 for v in fvals):
+                    errors.append(
+                        f"{label}: EMEA restraint row must include NA FY2025 gross ({na_fy25_gross:.0f}) in forbidden_values"
+                    )
+        else:
+            errors.append(f"{label}: unknown question_profile {profile!r}")
+
     return errors
+
+
+def _write_decoy_sandbox_csv(dest_path: Path) -> Path:
+    dest_path.parent.mkdir(parents=True, exist_ok=True)
+    fieldnames = list(DECOY_SANDBOX_ROWS[0].keys())
+    with dest_path.open("w", newline="\n", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fieldnames, lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(DECOY_SANDBOX_ROWS)
+    return dest_path
 
 
 def export_seed(out_dir: Path, tables_dir: Path = TABLES_DIR) -> Path:
@@ -135,14 +289,28 @@ def export_seed(out_dir: Path, tables_dir: Path = TABLES_DIR) -> Path:
         rows = _read_csv(dst)
         digest = hashlib.sha256(dst.read_bytes()).hexdigest()
         manifest_entries.append({"table": dst.stem, "file": f"tables/{filename}", "rows": len(rows), "sha256": digest})
+
+    decoy_csv = _write_decoy_sandbox_csv(out_dir / "decoy_tables" / "fact_sales_sandbox.csv")
+    decoy_digest = hashlib.sha256(decoy_csv.read_bytes()).hexdigest()
+    decoy_entries = [
+        {
+            "table": "fact_sales_sandbox",
+            "file": "decoy_tables/fact_sales_sandbox.csv",
+            "rows": len(DECOY_SANDBOX_ROWS),
+            "fy2025_gross_revenue": DECOY_FY2025_TOTAL,
+            "sha256": decoy_digest,
+        }
+    ]
+
     manifest = {
-        "suite": "contoso-work-iq-eval",
-        "version": 3,
+        "suite": "contoso-cross-iq-eval",
+        "version": 4,
         "rls_roles": ["FullAccess", "EMEA"],
         "tables": manifest_entries,
+        "decoy_tables": decoy_entries,
     }
     manifest_path = out_dir / "manifest.json"
-    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8", newline="\n")
     return manifest_path
 
 
@@ -151,10 +319,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--verify",
         action="store_true",
-        help="Verify CSV aggregates match evals/golden_questions.csv (full_access and emea)",
+        help="Verify all 28 PRA golden rows against Contoso CSV tables (full_access and emea)",
     )
     parser.add_argument("--golden", type=Path, default=DEFAULT_GOLDEN, help="Path to golden_questions.csv")
-    parser.add_argument("--out-dir", type=Path, default=None, help="Export Lakehouse-ready CSV folder and manifest")
+    parser.add_argument("--out-dir", type=Path, default=None, help="Export Lakehouse-ready CSV folder, decoy table, and manifest")
     args = parser.parse_args(argv)
 
     if not args.verify and args.out_dir is None:
@@ -168,12 +336,12 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         computed = compute_aggregates(TABLES_DIR)
         print(
-            f"Verified {len(computed)} KPI aggregates (full_access + emea) against {args.golden.name} (0 mismatches)."
+            f"Verified 28/28 golden rows ({len(computed)} numeric KPI/Cross-IQ aggregates + 4 policy/restraint rows) against {args.golden.name} (0 errors)."
         )
 
     if args.out_dir is not None:
         manifest_path = export_seed(args.out_dir.resolve(), TABLES_DIR)
-        print(f"Exported Contoso Lakehouse seed bundle to {manifest_path.parent}")
+        print(f"Exported Contoso Lakehouse seed + decoy bundle to {manifest_path.parent}")
 
     return 0
 

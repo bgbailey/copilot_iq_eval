@@ -4,7 +4,8 @@
     "eval_expected",
     "eval_runs",
     "eval_items",
-    "eval_scores"
+    "eval_scores",
+    "eval_spans"
   ],
   "filesFolders": [
     "Files/golden",

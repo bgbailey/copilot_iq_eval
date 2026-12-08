@@ -1,8 +1,8 @@
 # Copilot × IQ Evaluation Accelerator
 
-Evaluate a deployed **Microsoft 365 Copilot declarative agent** grounded in a **Microsoft Fabric semantic model** using one Microsoft-supported path: **Work IQ Dev Tools** (`wiqd agent eval`), the **Microsoft 365 Copilot Evaluations CLI** (`@microsoft/m365-copilot-eval`), **Microsoft Foundry** judges, and **Microsoft Fabric** orchestration (one Lakehouse, two notebooks, one Data Pipeline, and a **Fabric Apps / Rayfin** scorecard).
+Evaluate a deployed **Cross-IQ Microsoft 365 Copilot declarative agent** (`Contoso Commercial Insights`, [`agent/appPackage/`](agent/appPackage/)) grounded across **Work IQ SharePoint** (`Contoso_Commercial_Governance_Playbook.docx` vs. decoy `Sales_Sandbox_Draft_FY2025.docx`) and **Fabric IQ** (`fabricaihub/integrations/m365` dynamic MCP `AskPowerBI` over certified `Contoso Sales` vs. decoy `Sales Sandbox`). The accelerator uses one Microsoft-supported path: **Work IQ Dev Tools** (`@microsoft/wiqd@1.2.0-preview.1`), **Evaluations CLI v2** (`@microsoft/m365-copilot-eval@2.0.0-preview2`, `schemaVersion: "2.1.0"`), a **3-tier judge progression** (`$0` Deterministic → GitHub Copilot Judge → Azure / Microsoft Foundry), and **Microsoft Fabric** orchestration (`eval_lh` with `eval_spans` Call Graph + a 4-tab **Fabric Apps / Rayfin** scorecard).
 
-The accelerator applies Microsoft's eval-driven development loop — **Run evaluations > Analyze results > Improve the agent > Repeat** — to synthetic Contoso (`@contoso.com`) business questions across multiple row-level security (RLS) access levels.
+The accelerator applies Microsoft's eval-driven development loop — **Run evaluations > Analyze results > Improve the agent > Repeat** — to a 28-row `Perceive-Reason-Act` (PRA) golden suite (`Q01`–`Q14` across `full_access` and `emea` row-level security roles) using synthetic Contoso (`@contoso.com`) data.
 
 ![Evaluate a Copilot agent with Work IQ Dev Tools, orchestrated in Microsoft Fabric](docs/architecture/architecture.png)
 
@@ -10,88 +10,111 @@ The accelerator applies Microsoft's eval-driven development loop — **Run evalu
 >
 > Looking for the earlier M0–M5 Python evaluation harness (`cfeval`)? It is archived at git tag [`v0.3-cfeval`](https://github.com/bgbailey/copilot_iq_eval/releases/tag/v0.3-cfeval) (`git show v0.3-cfeval:<path>`).
 
+## Architecture Highlights
+
+- **Cross-IQ Declarative Agent ([`agent/appPackage/`](agent/appPackage/) & [`agent/m365agents.yml`](agent/m365agents.yml)):** Source-controlled Declarative Agent `v1.9` package (alongside a no-code Agent Builder option) combining **Work IQ SharePoint** (`OneDriveAndSharePoint` scoped to `Contoso_Commercial_Governance_Playbook.docx` policies `FIN-GOV-204` & `DISC-TIER-2` vs. uncertified decoy `Sales_Sandbox_Draft_FY2025.docx`) and **Fabric IQ** (`https://api.fabric.microsoft.com/v1/mcp/fabricaihub/integrations/m365` dynamic MCP `AskPowerBI` over certified `Contoso Sales` vs. stale `$11.40M` decoy `Sales Sandbox`).
+- **Evaluations CLI v2 (`@microsoft/m365-copilot-eval@2.0.0-preview2`, `schemaVersion: "2.1.0"`):** PRA (`Perceive-Reason-Act`) test sets under [`evals/`](evals/) opting into `diagnostics.retrieval_executions` and `diagnostics.tool_calls` (including captured MCP `inputs.arguments`), `context`-backed `Groundedness`, weighted `LLMRubric` assertions, and automatic `M365_COPILOT_EVAL_PATH` / `~/.wiqd/eval-versions/` resolution.
+- **3-Tier Evaluation Progression (Without Azure/Foundry vs. With Azure/Foundry):**
+  - **Tier 1 — Deterministic & Telemetry (`$0` LLM judge cost):** `numeric_match`, `forbidden_terms`, `Citations`, `RetrievalQuery`, count-only `RetrievalResult`, `ToolCallSelection`, and `ToolCallExecution`.
+  - **Tier 2 — GitHub Copilot Judge (`--judge-backend github-copilot`, no Azure setup):** Adds built-in `Relevance`, `Coherence`, `Similarity`, `context`-backed `Groundedness`, `LLMRubric`, and `RetrievalResult` extract entailment for zero-Azure developer workflows.
+  - **Tier 3 — Azure / Microsoft Foundry (`--judge-backend azure`):** Unlocks custom `.prompty` `answer_completeness`, tenant Entra RBAC & Azure data boundary, pinned judge deployment (`gpt-5-mini`), and Foundry cloud evaluation runs — replayable side by side with `runevals --evaluate-only` on the frozen EMEA cohort in [`samples/captured/`](samples/captured/).
+- **End-to-End Call Graph & DAX Correlation (`eval_spans` + 4-Tab Rayfin Scorecard):** Workstation sidecar client-clock turn windows (`turn_timings.json`) correlate with Fabric Workspace Monitoring `SemanticModelLogs` (`correlation_status`, interval-unioned `attributed_fabric_dax_ms` vs. `non_dax_turn_elapsed_ms`, and separate VertiPaq `fabric_cpu_ms`), preserving **CLI Answer Verdicts (`answer_cli`)** strictly separate from **Post-Run Artifact Audit Verdicts (`artifact_postrun`)** across the 4-tab scorecard (`Runs`, `Call Graph & Grounding`, `Questions`, `Review`).
+
 ## Demo Stages
 
-Each stage adds one capability while reusing the same deployed agent, least-privileged test accounts, and Contoso golden questions (see [Plan M6](docs/PLAN-M6-work-iq-demo.md) and [Reference](docs/reference.md)):
+Each stage adds one capability while reusing the same deployed Cross-IQ agent (`T_CONTOSO_COMMERCIAL_INSIGHTS`), least-privileged test accounts, and 28-row Contoso PRA golden dataset (see [Reference](docs/reference.md)):
 
 | Stage | Guide | Runs On | What You Run | What You Get |
 |---|---|---|---|---|
-| **0 · Deploy** | [Stage 0: Deploy](docs/stage-0-deploy.md) | Fabric, Microsoft 365 admin, workstation | Contoso semantic model with `FullAccess` & `EMEA` RLS roles, Agent Builder agent, least-privileged `Viewer` test accounts, Copilot credits, Work IQ admin consent, CLI tools | Agent Title ID (`T_...`), signed-in test accounts, clean `wiqd doctor` |
-| **1 · First Evaluation** | [Stage 1: First Evaluation](docs/stage-1-first-evaluation.md) | Workstation | `wiqd agent eval` on `evals/starter.json` (`schemaVersion` `1.11.0`) with default `Relevance` and `Coherence` graders | First HTML scorecard from the Evaluations CLI |
-| **2 · Correct Answers** | [Stage 2: Correct Answers](docs/stage-2-correct-answers.md) | Workstation, local notebook | Per-access-level datasets with code-only `numeric_match` and `forbidden_terms` graders across 3 repeats via `notebooks/run_eval.ipynb` | Deterministic pass rate per access level with zero judge token cost |
-| **3 · LLM Judges** | [Stage 3: LLM Judges](docs/stage-3-llm-judges.md) | Workstation, Azure | Microsoft Foundry judge (`--judge-backend azure`), `Similarity`, `Groundedness`, optional `.prompty` rubric, and `--threshold 0.85` gate | Quality signals alongside numeric correctness and a CI-ready exit code |
-| **4 · Fabric Loop** | [Stage 4: Fabric Loop](docs/stage-4-fabric-loop.md) | Fabric, workstation | `nb_build_datasets`, OneLake results upload (`fab cp`), `pl_eval_after_run` (`nb_after_run`), GA Fabric Apps / Rayfin scorecard (`app/`), optional DAX trace | Versioned ground truth, Delta history, `pass^3`, Wilson 95% CI, McNemar comparison, reviewer notes |
-| **5 · Improve and Compare** | [Stage 5: Improve and Compare](docs/stage-5-improve-and-compare.md) | Fabric, Agent Builder | Change one lever (Prep data for AI, `agent/instructions.md`, or decoy quarantine), re-run unchanged datasets, compare flips, optional `wiqd agent monitor` | Per-question before-and-after proof that a change improved reliability |
+| **0 · Deploy** | [Stage 0: Deploy](docs/stage-0-deploy.md) | Fabric, M365 admin, workstation | `Contoso Sales` (RLS `FullAccess` & `EMEA`) + `Sales Sandbox` decoy, SharePoint playbook & draft `.docx`, `agent/appPackage/` (or Agent Builder), `Enable-WorkIQToolsForTenant.ps1`, CLI v2 (`~/.wiqd/eval-versions/`) | Agent Title ID (`T_CONTOSO_COMMERCIAL_INSIGHTS`), signed-in `Viewer` test accounts, clean `wiqd doctor` |
+| **1 · First Evaluation** | [Stage 1: First Evaluation](docs/stage-1-first-evaluation.md) | Workstation | `wiqd agent eval` on `evals/starter.json` (`schemaVersion: "2.1.0"`, 5 Cross-IQ PRA items) with default `Relevance` & `Coherence` | First HTML scorecard and understanding of PRA + opt-in `diagnostics` |
+| **2 · Correct Answers** | [Stage 2: Correct Answers](docs/stage-2-correct-answers.md) | Workstation, local notebook | 28-row `evals/golden_questions.csv` (`Q01`–`Q14` × 2 roles), Tier 1 deterministic + telemetry checks (`$0` judge cost) across 3 repeats via `notebooks/run_eval.ipynb` | Per-access pass rate, captured A2A `diagnostics`, and sidecar `turn_timings.json` |
+| **3 · LLM Judges** | [Stage 3: LLM Judges](docs/stage-3-llm-judges.md) | Workstation, GitHub Copilot or Azure | Tier 1 (`$0`) vs. Tier 2 (`github-copilot`) vs. Tier 3 (`azure` Foundry + `.prompty` `answer_completeness`), `prompts.{full_access,emea}.judged.json`, `--evaluate-only` on `samples/captured/`, `--threshold 0.85` | 3-tier catch comparison, `context`-backed `Groundedness`, and a CI-ready exit code |
+| **4 · Fabric Loop** | [Stage 4: Fabric Loop](docs/stage-4-fabric-loop.md) | Fabric, workstation | `nb_build_datasets`, `fab cp` (`*.json` + `turn_timings.json`), `pl_eval_after_run` (`nb_after_run`), 5 Delta tables (`eval_spans`), `SemanticModelLogs` DAX union, 4-tab Rayfin scorecard (`app/`) | End-to-end 5-layer Call Graph, separate `answer_cli` vs. `artifact_postrun` verdicts, `pass^3`, Wilson CI, McNemar `p` |
+| **5 · Improve and Compare** | [Stage 5: Improve and Compare](docs/stage-5-improve-and-compare.md) | Fabric, `agent/appPackage/` / Agent Builder | Quarantine `Sales Sandbox` & `Sales_Sandbox_Draft_FY2025.docx`, `Prep data for AI`, or tune `agent/appPackage/instruction.txt`; re-run unchanged datasets; optional `wiqd agent monitor` | Paired Answer Pass Rate flips (`McNemar p`) **and** Artifact Audit flips (`0` decoy spans in `eval_spans`) |
 
 ## Prerequisites
 
-- **Demo tenant & Microsoft Fabric:** A Fabric workspace (for example, `Contoso Eval`) on an active capacity (F-SKU or trial), Lakehouse `eval_lh`, and the synthetic Contoso star schema seeded from [`samples/contoso/`](samples/contoso/).
-- **Least-privileged test accounts:** Dedicated synthetic Contoso accounts (`tester.full@contoso.com`, `tester.emea@contoso.com`) assigned **Viewer** / Read-only permissions on the workspace and semantic model. RLS does **not** apply to workspace `Admin`, `Member`, or `Contributor` roles.
-- **Microsoft 365 Copilot & Work IQ admin setup:** Usage-based Copilot credits billing with a demo spending policy, tenant admin consent for the Work IQ Dev Tools Entra client app (`WORKIQ`), and EULA acceptance.
-- **Microsoft Foundry (Stage 3+):** A Foundry project in your demo Azure subscription with a GPT-5 series deployment and `Azure AI Developer` (or `Azure AI User`) RBAC access. Custom `.prompty` evaluators (`answer_completeness`) additionally require Azure OpenAI endpoint variables (`AZURE_AI_OPENAI_ENDPOINT`, `AZURE_AI_API_VERSION`, `AZURE_AI_MODEL_NAME`).
-- **Workstation (Windows PowerShell 7):** Node.js `>=24.15`, Work IQ Dev Tools (`wiqd`), Python 3.11+ with `ms-fabric-cli`, `jupyter`, and `pandas`, Azure CLI (`az login` for Stage 3+), and optionally GitHub CLI (`gh auth login --hostname github.com`) if using the Stage 1 GitHub Copilot trial judge.
+- **Demo tenant & Microsoft Fabric:** Two workspaces on an active capacity (F-SKU or trial) — a **model workspace** (`Contoso Models` holding `Contoso Sales` and optional `Sales Sandbox` decoy) and a **reviewer-only workspace** (`Contoso Eval` holding `eval_lh`, notebooks, pipeline, and scorecard) — plus a SharePoint library hosting the generated `.docx` corpus from [`samples/contoso/`](samples/contoso/).
+- **Least-privileged test accounts:** Dedicated synthetic Contoso accounts (`tester.full@contoso.com`, `tester.emea@contoso.com`) assigned item-level **Read** / `Viewer` permissions on the semantic model and SharePoint documents (never workspace `Admin`, `Member`, or `Contributor`, which bypass RLS, and zero access to `Contoso Eval`).
+- **Microsoft 365 Copilot & Work IQ admin setup:** Usage-based Copilot credits billing with a demo spending cap, tenant admin consent via `Enable-WorkIQToolsForTenant.ps1` (`ea9ffc3e-8a23-4a7d-836d-234d7c7565c1` + `WORKIQ`), and EULA acceptance.
+- **LLM Judge (Stage 3 — Tier 2 or Tier 3):**
+  - **Without Azure/Foundry (Tier 2):** GitHub CLI (`gh auth login --hostname github.com`) for `--judge-backend github-copilot` on synthetic Contoso trials.
+  - **With Azure/Foundry (Tier 3):** A Microsoft Foundry project in your demo Azure subscription with a pinned GPT-5 deployment (`gpt-5-mini`), `Azure AI Developer` (or `Azure AI User`) RBAC, `AZURE_AI_PROJECT_ENDPOINT` + `AZURE_AI_MODEL_NAME`, plus `AZURE_AI_OPENAI_ENDPOINT` + `AZURE_AI_API_VERSION` for custom `.prompty` (`answer_completeness`) and Prompty-backed rubrics.
+- **Workstation (Windows PowerShell 7):** Node.js `>=24.15`, Work IQ Dev Tools (`@microsoft/wiqd@1.2.0-preview.1`), Evaluations CLI v2 (`@microsoft/m365-copilot-eval@2.0.0-preview2` in `~/.wiqd/eval-versions/2.0.0-preview2`), Python 3.11+ with `ms-fabric-cli`, `jupyter`, and `pandas`, and Azure CLI (`az login` for Tier 3).
 
 ## Deploy
 
-Follow [Stage 0: Deploy](docs/stage-0-deploy.md) for the full checklist:
+Follow [Stage 0: Deploy](docs/stage-0-deploy.md) for the complete setup:
 
-1. **Seed the Contoso semantic model:** Export [`samples/contoso/`](samples/contoso/) into `eval_lh`, load `dim_region`, `dim_product`, `dim_date`, and `fact_sales_summary` to Delta tables, author the relationships and core DAX measures, and configure RLS roles `FullAccess` (`AllRegions`) and `EMEA` (`RegionScope`).
-2. **Create and share the declarative agent:** In Microsoft 365 Copilot Agent Builder, connect `Contoso Sales`, paste the instructions from [`agent/instructions.md`](agent/instructions.md), share with the `Viewer` test accounts, and record the Title ID (`T_...`) from the Share link.
-3. **Configure local environment variables:** Copy [`env/.env.dev.example`](env/.env.dev.example) to gitignored `env/.env.dev.user` (plus local `env/.env.dev` for `M365_TITLE_ID`) and verify `wiqd doctor` and `fab auth login`.
-4. **Provision the Fabric loop (Stage 4):** Import the sanitized definitions from [`fabric/`](fabric/) (`eval_lh`, `nb_build_datasets`, `nb_after_run`, `pl_eval_after_run`) without running an unscoped workspace Git sync on populated workspaces, then deploy the GA Fabric Apps scorecard in [`app/`](app/) ([`app/README.md`](app/README.md)) with `npx rayfin up` (see [Stage 4](docs/stage-4-fabric-loop.md)).
+1. **Seed the Contoso semantic model, SharePoint playbook, and decoys:** Run `python samples/contoso/seed_contoso.py --out-dir build/contoso-lakehouse-seed` (certified CSVs + `decoy_tables/fact_sales_sandbox.csv`) and `python samples/contoso/build_sharepoint_docs.py --out-dir build/contoso-sharepoint-docs` (`Contoso_Commercial_Governance_Playbook.docx` + `Sales_Sandbox_Draft_FY2025.docx`), then configure `Contoso Sales` RLS roles (`FullAccess` and `EMEA`).
+2. **Deploy the Cross-IQ declarative agent:** Provision [`agent/appPackage/`](agent/appPackage/) via [`agent/m365agents.yml`](agent/m365agents.yml) (or configure the equivalent agent in Agent Builder), share with `tester.full@contoso.com` and `tester.emea@contoso.com`, and record `M365_TITLE_ID` (`T_CONTOSO_COMMERCIAL_INSIGHTS`).
+3. **Configure local environment & CLI v2:** Copy [`env/.env.dev.example`](env/.env.dev.example) to gitignored `env/.env.dev` (`--env dev` loads `env/.env.dev` + optional `env/.env.local.user`), install `@microsoft/m365-copilot-eval@preview` under `~/.wiqd/eval-versions/2.0.0-preview2` (or set `M365_COPILOT_EVAL_PATH`), and verify `wiqd doctor` and `fab auth login`.
+4. **Provision the Fabric loop & 4-tab scorecard (Stage 4):** Deploy only the four allowlisted items in [`fabric/`](fabric/) (`eval_lh`, `nb_build_datasets`, `nb_after_run`, `pl_eval_after_run`) into your reviewer-only workspace, then publish [`app/`](app/) ([`app/README.md`](app/README.md)) with `npx rayfin up`.
 
 ## Run
 
-Run `wiqd agent eval` directly from PowerShell or orchestrate multi-account repeats from [`notebooks/`](notebooks/) (`notebooks/run_eval.ipynb`):
+Run `wiqd agent eval` / `runevals` from PowerShell or orchestrate multi-account repeats and `turn_timings.json` capture in [`notebooks/run_eval.ipynb`](notebooks/run_eval.ipynb):
 
 ```powershell
-# Stage 1 — Starter evaluation (default Relevance and Coherence graders)
-wiqd agent eval --path . --agent-id "T_<agent-id>" -c evals/starter.json --env dev `
+# Point wiqd at Evaluations CLI v2 (2.0.0-preview2, schemaVersion 2.1.0)
+$env:M365_COPILOT_EVAL_PATH = "$HOME\.wiqd\eval-versions\2.0.0-preview2\node_modules\.bin\runevals.cmd"
+
+# Stage 1 — Cross-IQ starter evaluation (5 PRA items; default Relevance & Coherence)
+wiqd agent eval --path . --agent-id "T_CONTOSO_COMMERCIAL_INSIGHTS" -c evals/starter.json --env dev `
   --account tester.full@contoso.com -o .evals/stage1-full.html
 
-# Stage 2 — Code-only correctness & guardrail checks (per access level and repeat)
-wiqd agent eval --path . --agent-id "T_<agent-id>" -c evals/prompts.emea.json --env dev `
-  --account tester.emea@contoso.com -o .evals/run-001/emea-r1.json
+# Stage 2 — Tier 1 deterministic + telemetry checks ($0 judge cost; --concurrency 1 for DAX correlation)
+wiqd agent eval --path . --agent-id "T_CONTOSO_COMMERCIAL_INSIGHTS" -c evals/prompts.emea.json --env dev `
+  --account tester.emea@contoso.com --concurrency 1 -o .evals/run-001/emea-r1.json
 
-# Stage 3 — Microsoft Foundry LLM judges with an 85% item pass-rate gate
-wiqd agent eval --path . --agent-id "T_<agent-id>" -c evals/prompts.judged.json --env dev `
-  --account tester.full@contoso.com --judge-backend azure --threshold 0.85 `
-  -o .evals/run-002/full-r1.json
+# Stage 3 (Tier 2, no Azure) — GitHub Copilot judge on EMEA Cross-IQ suite
+wiqd agent eval --path . --agent-id "T_CONTOSO_COMMERCIAL_INSIGHTS" -c evals/prompts.emea.judged.json --env dev `
+  --account tester.emea@contoso.com --judge-backend github-copilot --threshold 0.85 `
+  -o .evals/run-002/emea-r1.json
 
-# Standalone Evaluations CLI alternative (pinned npm package)
-npx -y --package @microsoft/m365-copilot-eval@latest runevals --prompts-file evals/starter.json `
-  --m365-agent-id "T_<agent-id>" --account tester.full@contoso.com --output .evals/stage1-full.html
+# Stage 3 (Tier 3, Azure / Microsoft Foundry) — GPT-5 judge + custom .prompty answer_completeness
+wiqd agent eval --path . --agent-id "T_CONTOSO_COMMERCIAL_INSIGHTS" -c evals/prompts.emea.judged.json --env dev `
+  --account tester.emea@contoso.com --judge-backend azure --threshold 0.85 `
+  -o .evals/run-003/emea-r1.json
 
-# Stage 4 — Upload results to OneLake and trigger Fabric analytics
+# Stage 3 (Offline 3-Tier Demo) — Re-score frozen EMEA responses with 0 Copilot credits
+npx -y --package @microsoft/m365-copilot-eval@2.0.0-preview2 runevals `
+  --evaluate-only samples/captured/emea-captured-tier3-foundry.json --judge-backend azure --env dev `
+  --output .evals/captured-tier3.html
+
+# Stage 4 — Upload results + sidecars to OneLake and trigger post-run Call Graph & DAX analytics
 fab cp .evals/run-001/emea-r1.json "Contoso Eval.Workspace/eval_lh.Lakehouse/Files/runs/run-001/emea-r1.json"
+fab cp .evals/run-001/turn_timings.json "Contoso Eval.Workspace/eval_lh.Lakehouse/Files/runs/run-001/turn_timings.json"
+fab cp .evals/run-001/run_manifest.json "Contoso Eval.Workspace/eval_lh.Lakehouse/Files/runs/run-001/run_manifest.json"
 fab job run "Contoso Eval.Workspace/pl_eval_after_run.DataPipeline" -P run_id:string=run-001
 ```
 
 ## Costs and Limits
 
-- **Copilot credits:** Every evaluated prompt invokes the deployed declarative agent and consumes usage-based Copilot credits:
+- **Copilot credits:** Every live evaluated prompt invokes the deployed declarative agent and bills usage-based Copilot credits:
 
   ```text
-  prompts_per_cycle = questions × access_levels × repeats
+  prompts_per_cycle = 14 questions × 2 access_levels × 3 repeats = 84 prompts/cycle
   ```
 
-  For example, 20 questions × 2 access levels × 3 repeats = **120 agent prompts** per full comparison cycle. Set a spending cap in the Microsoft 365 admin center before running multi-repeat loops.
-- **LLM judge cost:** Stage 2 (`evaluators_mode: "replace"` with code-only graders) incurs **zero** LLM judge cost. Stage 3 bills token usage to your demo Azure subscription's Foundry / Azure OpenAI deployment.
+  Offline replay (`runevals --evaluate-only`) bills **`0` Copilot prompts**. Set a spending cap in the Microsoft 365 admin center before running multi-repeat loops.
+- **3-Tier LLM judge cost:** Tier 1 (`evaluators_mode: "replace"`) incurs **`$0` LLM judge cost**. Tier 2 (`--judge-backend github-copilot`) uses your GitHub Copilot judge entitlement without Azure setup. Tier 3 (`--judge-backend azure`) bills tokens to your demo Azure subscription's Foundry / Azure OpenAI deployment.
 - **Fabric capacity cost:** Pause idle F-SKU capacities under bounded leases when not running notebooks or viewing the scorecard — **never delete Fabric workspaces**.
 - **Key platform limits:**
   - Evaluations run from a signed-in workstation because the CLI authenticates test accounts through the OS auth broker.
-  - Current Evaluations CLI runners pass `expected_response` as the evidence input to `Groundedness` (not retrieved documents); include verified ground-truth facts in `expected_response`.
-  - Custom `.prompty` evaluators (`answer_completeness`) require Azure OpenAI connection variables (`AZURE_AI_OPENAI_ENDPOINT`, `AZURE_AI_API_VERSION`, `AZURE_AI_MODEL_NAME`); Foundry project variables alone run built-in evaluators only.
-  - `--threshold 0.85` evaluates **passed items / total items** (preserving `pass`, `fail`, `partial`, and `error` item states).
+  - CLI v2 (`2.1.0`) `Groundedness` evaluates against nonblank `items[].context` (falling back to `expected_response` when `context` is empty), and `diagnostics` (`retrieval_executions`, `tool_calls`) are opt-in — emitted only when `Retrieval*` or `ToolCall*` evaluators resolve.
+  - Custom `.prompty` evaluators (`answer_completeness`) and Prompty-backed rubrics on `--judge-backend azure` require `AZURE_AI_OPENAI_ENDPOINT`, `AZURE_AI_API_VERSION`, and `AZURE_AI_MODEL_NAME` alongside Foundry project variables.
+  - `SemanticModelLogs` has no Copilot A2A conversation ID; `nb_after_run` performs honest windowed correlation (`--concurrency 1`, `turn_timings.json`) using clipped interval-union DAX wall time (`attributed_fabric_dax_ms`), separate VertiPaq CPU time (`fabric_cpu_ms`), and explicit `ambiguous_overlap` refusal when windows collide.
 
-See [Reference](docs/reference.md) for dataset schema v1 (`1.11.0`) details, Delta table schemas, platform status dates, and full Microsoft Learn links.
+See [Reference](docs/reference.md) for CLI v2 (`2.1.0`) wire-vs-saved diagnostics, the 5-table `eval_lh` schema, prompt budgets, and platform status (`2026-12-07`).
 
 ## Responsible AI
 
-- **Synthetic data only:** Every dataset, CSV, and sample result uses fictitious Contoso (`@contoso.com`) records. Never commit real customer prompts, answers, tenant IDs, subscription IDs, GUIDs, or `.env.*.user` files.
+- **Synthetic data only:** Every dataset, CSV, `.docx` generator, and captured sample uses fictitious Contoso (`@contoso.com`) records (`T_CONTOSO_COMMERCIAL_INSIGHTS`, `00000000-0000-0000-0000-000000000101`). Never commit real customer prompts, answers, tenant IDs, subscription IDs, GUIDs, `env/.env.dev`, or `.env.*.user` files.
 - **Identity and credential hygiene:** Select test accounts exclusively with `--account <upn>`. Never inspect, open, or decrypt `~/.m365-copilot-agent-evals/token_cache.bin` or any private MSAL cache.
-- **Honest security claims:** `forbidden_terms` is an **output-level guardrail**, not standalone proof of RLS or semantic-model routing. Prove RLS using distinct least-privileged `Viewer` test accounts and, when needed, correlate engine DAX queries in Fabric Workspace Monitoring (`kql/dax_by_test_account.kql` with `--concurrency 1`).
-- **Human-in-the-loop review:** Automated code and LLM graders accelerate iteration, while human reviewers inspect edge cases and record sign-off verdicts in the Rayfin scorecard's `Review` view.
+- **Separate Answer vs. Artifact Verdicts:** `forbidden_terms` is an **output-level guardrail**, not standalone proof of RLS or certified routing. `nb_after_run` keeps CLI answer scores (`layer = "answer_cli"`) strictly separate from post-run SharePoint URL, retrieval-hit, semantic-model routing, and `ExecutingUser` DAX checks (`layer = "artifact_postrun"`, [`kql/dax_by_test_account.kql`](kql/dax_by_test_account.kql)).
+- **Human-in-the-loop review:** Automated code, telemetry, and LLM graders accelerate iteration, while human reviewers inspect the 5-layer Call Graph and record sign-off verdicts (`ReviewNote`) in the Rayfin scorecard's `Review` tab.
 
 Review [TRANSPARENCY_FAQ.md](TRANSPARENCY_FAQ.md) and [SECURITY.md](SECURITY.md) before running evaluations in a shared environment.
 
@@ -105,7 +128,7 @@ git show v0.3-cfeval:<path>
 
 ## Trademarks
 
-This project may contain trademarks or logos for projects, products, or services. Authorized use of Microsoft trademarks or logos is subject to and must follow [Microsoft's Trademark & Brand Guidelines](https://www.microsoft.com/legal/intellectualproperty/trademarks/usage/general). Microsoft, Microsoft 365, Copilot, Microsoft Fabric, Power BI, Microsoft Entra, Microsoft Foundry, and Azure are trademarks of the Microsoft group of companies. Contoso (`@contoso.com`) is a fictional organization used exclusively for synthetic evaluation data.
+This project may contain trademarks or logos for projects, products, or services. Authorized use of Microsoft trademarks or logos is subject to and must follow [Microsoft's Trademark & Brand Guidelines](https://www.microsoft.com/legal/intellectualproperty/trademarks/usage/general). Microsoft, Microsoft 365, Copilot, SharePoint, Microsoft Fabric, Power BI, Microsoft Entra, Microsoft Foundry, and Azure are trademarks of the Microsoft group of companies. Contoso (`@contoso.com`) is a fictional organization used exclusively for synthetic evaluation data.
 
 ## Support
 

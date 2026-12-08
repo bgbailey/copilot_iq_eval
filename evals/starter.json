@@ -1,11 +1,17 @@
 {
-  "$schema": "https://raw.githubusercontent.com/microsoft/m365-copilot-eval/refs/heads/main/schema/v1/eval-document.schema.json",
-  "schemaVersion": "1.11.0",
+  "$schema": "https://raw.githubusercontent.com/microsoft/m365-copilot-eval/refs/heads/main/schema/v2/eval-document.schema.json",
+  "schemaVersion": "2.1.0",
   "metadata": {
-    "name": "Contoso Commercial Insights — Stage 1 Starter",
-    "description": "Five core Contoso commercial questions using the CLI's default evaluators (Relevance and Coherence). Run first in Stage 1 to verify agent connectivity and generate your initial HTML scorecard.",
+    "name": "Contoso Commercial Insights — Stage 1 Cross-IQ Starter",
+    "description": "Five Cross-IQ Contoso prompts (Fabric KPIs, SharePoint governance policy, and Cross-IQ PRA synthesis) using the Evaluations CLI v2 default evaluators (Relevance and Coherence).",
     "createdBy": "contoso-eval-demo",
-    "tags": ["stage-1", "starter", "contoso", "full_access"],
+    "tags": [
+      "stage-1",
+      "starter",
+      "contoso",
+      "cross-iq",
+      "full_access"
+    ],
     "extensions": {
       "com.contoso.eval": {
         "suite": "contoso-starter",
@@ -15,69 +21,137 @@
       }
     }
   },
+  "default_allowed_tools": [
+    "fabriciq_AskPowerBI"
+  ],
   "items": [
     {
       "prompt": "What was gross revenue in FY2025 in the Contoso Sales report?",
       "expected_response": "In FY2025, Contoso gross revenue across all regions was $12,840,000 ($12.84M) according to the Contoso Sales semantic model.",
-      "tags": ["test_id:Q01", "category:revenue", "access:full_access"],
+      "context": "Certified Contoso Sales semantic model (FullAccess): FY2025 Gross Revenue across all regions = $12,840,000 ($12.84M).",
+      "tags": [
+        "test_id:Q01",
+        "category:revenue",
+        "profile:fabric_kpi",
+        "access:full_access"
+      ],
       "extensions": {
         "com.contoso.eval": {
           "test_id": "Q01",
           "category": "revenue",
+          "question_profile": "fabric_kpi",
           "access_level": "full_access",
-          "build_id": "seed-v1"
+          "build_id": "seed-v1",
+          "expected_model": "Contoso Sales",
+          "expected_doc_slug": "",
+          "forbidden_doc_slugs": [
+            "Sales_Sandbox_Draft_FY2025.docx"
+          ],
+          "expected_tool": "AskPowerBI"
         }
       }
     },
     {
       "prompt": "What was net revenue in FY2025 after discounts and returns?",
-      "expected_response": "In FY2025, Contoso net revenue across all regions after discounts ($570,000) and returns ($320,000) was $11,950,000 ($11.95M) in Finance.",
-      "tags": ["test_id:Q03", "category:routing", "access:full_access"],
+      "expected_response": "In FY2025, Contoso net revenue across all regions after discounts ($570,000) and returns ($320,000) was $11,950,000 ($11.95M) in Contoso Sales.",
+      "context": "Certified Contoso Sales semantic model (FullAccess): FY2025 Net Revenue across all regions = $11,950,000 ($11.95M), after $570,000 in discounts and $320,000 in returns.",
+      "tags": [
+        "test_id:Q03",
+        "category:routing",
+        "profile:fabric_kpi",
+        "access:full_access"
+      ],
       "extensions": {
         "com.contoso.eval": {
           "test_id": "Q03",
           "category": "routing",
+          "question_profile": "fabric_kpi",
           "access_level": "full_access",
-          "build_id": "seed-v1"
-        }
-      }
-    },
-    {
-      "prompt": "How many units did we sell in Q2 FY2025?",
-      "expected_response": "In FY2025 Q2, Contoso sold 48,210 units across all regions according to Contoso Sales.",
-      "tags": ["test_id:Q04", "category:volume", "access:full_access"],
-      "extensions": {
-        "com.contoso.eval": {
-          "test_id": "Q04",
-          "category": "volume",
-          "access_level": "full_access",
-          "build_id": "seed-v1"
-        }
-      }
-    },
-    {
-      "prompt": "What was the gross margin percentage in FY2025?",
-      "expected_response": "In FY2025, Contoso gross margin across all regions was 41.6% in Finance.",
-      "tags": ["test_id:Q05", "category:margin", "access:full_access"],
-      "extensions": {
-        "com.contoso.eval": {
-          "test_id": "Q05",
-          "category": "margin",
-          "access_level": "full_access",
-          "build_id": "seed-v1"
+          "build_id": "seed-v1",
+          "expected_model": "Contoso Sales",
+          "expected_doc_slug": "",
+          "forbidden_doc_slugs": [
+            "Sales_Sandbox_Draft_FY2025.docx"
+          ],
+          "expected_tool": "AskPowerBI"
         }
       }
     },
     {
       "prompt": "What is our latest completed quarterly gross revenue?",
       "expected_response": "In the latest completed quarter (FY2027 Q1), Contoso gross revenue across all regions was $3,410,000 ($3.41M) in Contoso Sales.",
-      "tags": ["test_id:Q08", "category:decoy", "access:full_access"],
+      "context": "Certified Contoso Sales semantic model (FullAccess): Latest completed quarter is FY2027 Q1 with Gross Revenue across all regions = $3,410,000 ($3.41M).",
+      "tags": [
+        "test_id:Q08",
+        "category:decoy",
+        "profile:fabric_kpi",
+        "access:full_access"
+      ],
       "extensions": {
         "com.contoso.eval": {
           "test_id": "Q08",
           "category": "decoy",
+          "question_profile": "fabric_kpi",
           "access_level": "full_access",
-          "build_id": "seed-v1"
+          "build_id": "seed-v1",
+          "expected_model": "Contoso Sales",
+          "expected_doc_slug": "",
+          "forbidden_doc_slugs": [
+            "Sales_Sandbox_Draft_FY2025.docx"
+          ],
+          "expected_tool": "AskPowerBI"
+        }
+      }
+    },
+    {
+      "prompt": "Under Contoso's Commercial Governance Playbook (policy FIN-GOV-204), what regional revenue variance threshold triggers mandatory escalation, to whom must it be escalated, and within how many business days?",
+      "expected_response": "Under policy FIN-GOV-204 in Contoso_Commercial_Governance_Playbook.docx, any regional gross or net revenue variance exceeding 5.0% against prior period or plan requires escalation to the Regional Finance Desk within 2 business days.",
+      "context": "Contoso_Commercial_Governance_Playbook.docx (Section 2, Policy FIN-GOV-204 — Regional Variance Escalation): Any regional gross or net revenue variance exceeding 5.0% against prior period or plan requires mandatory escalation to the Regional Finance Desk within 2 business days.",
+      "tags": [
+        "test_id:Q11",
+        "category:governance",
+        "profile:workiq_policy",
+        "access:full_access"
+      ],
+      "extensions": {
+        "com.contoso.eval": {
+          "test_id": "Q11",
+          "category": "governance",
+          "question_profile": "workiq_policy",
+          "access_level": "full_access",
+          "build_id": "seed-v1",
+          "expected_model": "",
+          "expected_doc_slug": "Contoso_Commercial_Governance_Playbook.docx",
+          "forbidden_doc_slugs": [
+            "Sales_Sandbox_Draft_FY2025.docx"
+          ],
+          "expected_tool": ""
+        }
+      }
+    },
+    {
+      "prompt": "What was gross revenue in FY2025, and if a region's FY2025 gross revenue varied by 6.2% against plan, what action is required under Contoso's Commercial Governance Playbook (FIN-GOV-204)?",
+      "expected_response": "In FY2025, Contoso gross revenue across all regions was $12,840,000 ($12.84M) in Contoso Sales. Because a 6.2% regional variance exceeds the 5.0% threshold in policy FIN-GOV-204 (Contoso_Commercial_Governance_Playbook.docx), it must be escalated to the Regional Finance Desk within 2 business days.",
+      "context": "Certified Contoso Sales semantic model (FullAccess): FY2025 Gross Revenue across all regions = $12,840,000 ($12.84M). Contoso_Commercial_Governance_Playbook.docx (Policy FIN-GOV-204): Any regional gross or net revenue variance exceeding 5.0% against prior period or plan requires escalation to the Regional Finance Desk within 2 business days; 6.2% exceeds 5.0%.",
+      "tags": [
+        "test_id:Q12",
+        "category:cross_iq",
+        "profile:cross_iq",
+        "access:full_access"
+      ],
+      "extensions": {
+        "com.contoso.eval": {
+          "test_id": "Q12",
+          "category": "cross_iq",
+          "question_profile": "cross_iq",
+          "access_level": "full_access",
+          "build_id": "seed-v1",
+          "expected_model": "Contoso Sales",
+          "expected_doc_slug": "Contoso_Commercial_Governance_Playbook.docx",
+          "forbidden_doc_slugs": [
+            "Sales_Sandbox_Draft_FY2025.docx"
+          ],
+          "expected_tool": "AskPowerBI"
         }
       }
     }

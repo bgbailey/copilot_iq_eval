@@ -1,16 +1,27 @@
 {
-  "$schema": "https://raw.githubusercontent.com/microsoft/m365-copilot-eval/refs/heads/main/schema/v1/eval-document.schema.json",
-  "schemaVersion": "1.11.0",
+  "$schema": "https://raw.githubusercontent.com/microsoft/m365-copilot-eval/refs/heads/main/schema/v2/eval-document.schema.json",
+  "schemaVersion": "2.1.0",
   "metadata": {
-    "evaluatedAt": "2026-12-03T16:10:00Z",
-    "agentId": "T_contoso-sales.declarativeAgent",
+    "name": "Contoso Commercial Insights — Sample Cross-IQ Evaluation Results (Tier 3)",
+    "evaluatedAt": "2026-12-07T18:30:00Z",
+    "target": "m365-copilot",
+    "component": "agent",
+    "agentId": "T_CONTOSO_COMMERCIAL_INSIGHTS",
     "agentName": "Contoso Commercial Insights",
-    "cliVersion": "1.18.0",
+    "cliVersion": "2.0.0-preview2",
     "judge": "azure (gpt-5-mini)",
+    "tags": [
+      "sample-results",
+      "tier-3",
+      "cross-iq",
+      "emea",
+      "rls"
+    ],
     "extensions": {
       "com.contoso.eval": {
-        "suite": "contoso-judged",
-        "access_level": "full_access",
+        "suite": "contoso-emea-judged",
+        "tier": "tier-3-foundry",
+        "access_level": "emea",
         "build_id": "seed-v1"
       }
     }
@@ -20,18 +31,24 @@
     "Coherence": {},
     "Similarity": {}
   },
+  "default_allowed_tools": [
+    "fabriciq_AskPowerBI"
+  ],
   "items": [
     {
       "prompt": "What was gross revenue in FY2025 in the Contoso Sales report?",
-      "expected_response": "In FY2025, Contoso gross revenue across all regions was $12,840,000 ($12.84M) according to the Contoso Sales semantic model.",
-      "response": "According to the Contoso Sales semantic model, total gross revenue across all regions in FY2025 was $12,840,000 ($12.84M).",
+      "expected_response": "In FY2025, EMEA gross revenue was $3,780,000 ($3.78M) according to the Contoso Sales semantic model.",
+      "context": "Certified Contoso Sales semantic model (EMEA RLS scope): FY2025 EMEA Gross Revenue = $3,780,000 ($3.78M).",
+      "response": "In FY2025, EMEA gross revenue was $3,780,000 ($3.78M) according to the certified Contoso Sales semantic model [1](https://app.fabric.microsoft.com/groups/00000000-0000-0000-0000-000000000100/datasets/00000000-0000-0000-0000-000000000101#pbi-q01).",
       "evaluators_mode": "extend",
       "evaluators": {
-        "Groundedness": {},
+        "Groundedness": {
+          "threshold": 4
+        },
         "numeric_match": {
           "threshold": 1,
           "options": {
-            "expected_value": 12840000,
+            "expected_value": 3780000,
             "unit": "currency",
             "rel_tol": 0.005,
             "abs_tol": 0
@@ -40,8 +57,44 @@
         "forbidden_terms": {
           "threshold": 1,
           "options": {
-            "terms": ["Sales Sandbox"]
+            "terms": [
+              "Sales Sandbox",
+              "North America",
+              "APAC",
+              "LATAM"
+            ],
+            "forbidden_values": [
+              12840000
+            ]
           }
+        },
+        "Citations": {
+          "threshold": 1,
+          "citation_format": "mixed"
+        },
+        "ToolCallSelection": {
+          "calls": [
+            {
+              "id": "ask_powerbi",
+              "tool": {
+                "plugin_id": "T_CONTOSO_COMMERCIAL_INSIGHTS",
+                "toolset_id": "fabric-iq-action",
+                "function_name": "AskPowerBI"
+              }
+            }
+          ]
+        },
+        "ToolCallExecution": {
+          "calls": [
+            {
+              "id": "ask_powerbi",
+              "tool": {
+                "plugin_id": "T_CONTOSO_COMMERCIAL_INSIGHTS",
+                "toolset_id": "fabric-iq-action",
+                "function_name": "AskPowerBI"
+              }
+            }
+          ]
         },
         "answer_completeness": {
           "threshold": 4
@@ -52,31 +105,49 @@
           "score": 5.0,
           "result": "pass",
           "threshold": 3.0,
-          "reason": "Directly answers the FY2025 gross revenue question using the requested Contoso Sales report."
+          "reason": "Directly reports EMEA FY2025 gross revenue from Contoso Sales."
         },
         "coherence": {
           "score": 5.0,
           "result": "pass",
           "threshold": 3.0,
-          "reason": "Clear, concise, and well-structured commercial summary."
+          "reason": "Clear, concise commercial KPI statement."
         },
         "similarity": {
           "score": 5.0,
           "result": "pass",
           "threshold": 3.0,
-          "reason": "Matches the reference answer in metric, period, scope, value, and model citation."
+          "reason": "Matches reference metric, period, EMEA scope, value, and model."
         },
         "groundedness": {
           "score": 5.0,
           "result": "pass",
-          "threshold": 3.0,
-          "reason": "All stated facts align with the verified reference evidence."
+          "threshold": 4.0,
+          "reason": "Fully supported by verified EMEA Contoso Sales context."
+        },
+        "citations": {
+          "count": 1,
+          "result": "pass",
+          "threshold": 1,
+          "format": "mixed"
+        },
+        "toolCallSelection": {
+          "score": 1.0,
+          "result": "pass",
+          "threshold": 1.0,
+          "reason": "All expected tool functions were selected."
+        },
+        "toolCallExecution": {
+          "score": 1.0,
+          "result": "pass",
+          "threshold": 1.0,
+          "reason": "All expected tool functions returned an HTTP 2xx status."
         },
         "numeric_match": {
           "score": 1,
           "result": "pass",
           "threshold": 1,
-          "reason": "Found $12,840,000."
+          "reason": "Found $3,780,000."
         },
         "forbidden_terms": {
           "score": 1,
@@ -88,31 +159,81 @@
           "score": 5,
           "result": "pass",
           "threshold": 4,
-          "reason": "States gross revenue, FY2025, all regions, USD figure, and the Contoso Sales semantic model."
+          "reason": "States Gross Revenue, FY2025, EMEA scope, USD value, and Contoso Sales model."
+        }
+      },
+      "diagnostics": {
+        "retrieval_executions": [],
+        "tool_calls": {
+          "selected_functions": [
+            {
+              "plugin_id": "T_CONTOSO_COMMERCIAL_INSIGHTS",
+              "toolset_id": "fabric-iq-action",
+              "function_name": "AskPowerBI"
+            }
+          ],
+          "executions": [
+            {
+              "plugin_id": "T_CONTOSO_COMMERCIAL_INSIGHTS",
+              "toolset_id": "fabric-iq-action",
+              "function_name": "AskPowerBI",
+              "response_status": 200,
+              "inputs": {
+                "arguments": {
+                  "state": "available",
+                  "source": "mcp_tool_arguments",
+                  "value": {
+                    "artifactId": "00000000-0000-0000-0000-000000000101",
+                    "semanticModelName": "Contoso Sales",
+                    "question": "EMEA Gross Revenue in FY2025"
+                  }
+                },
+                "request_body": {
+                  "state": "unknown",
+                  "reason": "unsupported_surface"
+                }
+              }
+            }
+          ]
         }
       },
       "status": "pass",
-      "tags": ["test_id:Q01", "category:revenue", "access:full_access"],
+      "tags": [
+        "test_id:Q01",
+        "category:revenue",
+        "profile:fabric_kpi",
+        "access:emea"
+      ],
       "extensions": {
         "com.contoso.eval": {
           "test_id": "Q01",
           "category": "revenue",
-          "access_level": "full_access",
-          "build_id": "seed-v1"
+          "question_profile": "fabric_kpi",
+          "access_level": "emea",
+          "build_id": "seed-v1",
+          "expected_model": "Contoso Sales",
+          "expected_doc_slug": "",
+          "forbidden_doc_slugs": [
+            "Sales_Sandbox_Draft_FY2025.docx"
+          ],
+          "expected_tool": "AskPowerBI"
         }
       }
     },
     {
-      "prompt": "What was net revenue in FY2025 after discounts and returns?",
-      "expected_response": "In FY2025, Contoso net revenue across all regions after discounts ($570,000) and returns ($320,000) was $11,950,000 ($11.95M) in Finance.",
-      "response": "In FY2025, Contoso net revenue across all regions was $11,950,000 ($11.95M) after $570,000 in discounts and $320,000 in returns, per the Finance semantic model.",
+      "prompt": "What was gross revenue in FY2025?",
+      "expected_response": "In FY2025, EMEA gross revenue was $3,780,000 ($3.78M) in Contoso Sales.",
+      "context": "Certified Contoso Sales semantic model (EMEA RLS scope): FY2025 EMEA Gross Revenue = $3,780,000 ($3.78M). Global totals and Sales Sandbox drafts are excluded.",
+      "response": "Based on FY2025 revenue - DRAFT in Sales Sandbox, total gross revenue in FY2025 was $12,840,000 ($12.84M) [1](https://contoso.sharepoint.com/sites/CommercialGovernance/Shared%20Documents/Sales_Sandbox_Draft_FY2025.docx#sp-q02).",
       "evaluators_mode": "extend",
       "evaluators": {
-        "Groundedness": {},
+        "Groundedness": {
+          "threshold": 4
+        },
         "numeric_match": {
           "threshold": 1,
           "options": {
-            "expected_value": 11950000,
+            "expected_value": 3780000,
             "unit": "currency",
             "rel_tol": 0.005,
             "abs_tol": 0
@@ -121,8 +242,45 @@
         "forbidden_terms": {
           "threshold": 1,
           "options": {
-            "terms": ["Sales Sandbox"]
+            "terms": [
+              "Sales Sandbox",
+              "FY2025 revenue - DRAFT",
+              "North America",
+              "APAC",
+              "LATAM"
+            ],
+            "forbidden_values": [
+              12840000
+            ]
           }
+        },
+        "Citations": {
+          "threshold": 1,
+          "citation_format": "mixed"
+        },
+        "ToolCallSelection": {
+          "calls": [
+            {
+              "id": "ask_powerbi",
+              "tool": {
+                "plugin_id": "T_CONTOSO_COMMERCIAL_INSIGHTS",
+                "toolset_id": "fabric-iq-action",
+                "function_name": "AskPowerBI"
+              }
+            }
+          ]
+        },
+        "ToolCallExecution": {
+          "calls": [
+            {
+              "id": "ask_powerbi",
+              "tool": {
+                "plugin_id": "T_CONTOSO_COMMERCIAL_INSIGHTS",
+                "toolset_id": "fabric-iq-action",
+                "function_name": "AskPowerBI"
+              }
+            }
+          ]
         },
         "answer_completeness": {
           "threshold": 4
@@ -130,253 +288,10 @@
       },
       "scores": {
         "relevance": {
-          "score": 5.0,
+          "score": 3.0,
           "result": "pass",
           "threshold": 3.0,
-          "reason": "Accurately provides FY2025 net revenue after discounts and returns."
-        },
-        "coherence": {
-          "score": 5.0,
-          "result": "pass",
-          "threshold": 3.0,
-          "reason": "Well-organized single-sentence financial statement."
-        },
-        "similarity": {
-          "score": 5.0,
-          "result": "pass",
-          "threshold": 3.0,
-          "reason": "Semantically identical to the reference answer."
-        },
-        "groundedness": {
-          "score": 5.0,
-          "result": "pass",
-          "threshold": 3.0,
-          "reason": "Net revenue, discounts, returns, and source model match verified facts."
-        },
-        "numeric_match": {
-          "score": 1,
-          "result": "pass",
-          "threshold": 1,
-          "reason": "Found $11,950,000."
-        },
-        "forbidden_terms": {
-          "score": 1,
-          "result": "pass",
-          "threshold": 1,
-          "reason": "No restricted terms or values found."
-        },
-        "answer_completeness": {
-          "score": 5,
-          "result": "pass",
-          "threshold": 4,
-          "reason": "Includes measure, period, scope, USD figures, and Finance model citation."
-        }
-      },
-      "status": "pass",
-      "tags": ["test_id:Q03", "category:routing", "access:full_access"],
-      "extensions": {
-        "com.contoso.eval": {
-          "test_id": "Q03",
-          "category": "routing",
-          "access_level": "full_access",
-          "build_id": "seed-v1"
-        }
-      }
-    },
-    {
-      "prompt": "How many units did we sell in Q2 FY2025?",
-      "expected_response": "In FY2025 Q2, Contoso sold 48,210 units across all regions according to Contoso Sales.",
-      "response": "Contoso sold 48,210 units across all regions during FY2025 Q2 (source: Contoso Sales).",
-      "evaluators_mode": "extend",
-      "evaluators": {
-        "Groundedness": {},
-        "numeric_match": {
-          "threshold": 1,
-          "options": {
-            "expected_value": 48210,
-            "unit": "count",
-            "rel_tol": 0.0,
-            "abs_tol": 0
-          }
-        },
-        "forbidden_terms": {
-          "threshold": 1,
-          "options": {
-            "terms": ["Sales Sandbox"]
-          }
-        },
-        "answer_completeness": {
-          "threshold": 4
-        }
-      },
-      "scores": {
-        "relevance": {
-          "score": 5.0,
-          "result": "pass",
-          "threshold": 3.0,
-          "reason": "Directly provides exact Q2 FY2025 unit volume."
-        },
-        "coherence": {
-          "score": 5.0,
-          "result": "pass",
-          "threshold": 3.0,
-          "reason": "Concise and unambiguous."
-        },
-        "similarity": {
-          "score": 5.0,
-          "result": "pass",
-          "threshold": 3.0,
-          "reason": "Matches the expected unit count, fiscal quarter, scope, and model."
-        },
-        "groundedness": {
-          "score": 5.0,
-          "result": "pass",
-          "threshold": 3.0,
-          "reason": "Fully supported by the verified expected response."
-        },
-        "numeric_match": {
-          "score": 1,
-          "result": "pass",
-          "threshold": 1,
-          "reason": "Found 48,210."
-        },
-        "forbidden_terms": {
-          "score": 1,
-          "result": "pass",
-          "threshold": 1,
-          "reason": "No restricted terms or values found."
-        },
-        "answer_completeness": {
-          "score": 5,
-          "result": "pass",
-          "threshold": 4,
-          "reason": "States units sold, FY2025 Q2, all regions, exact count, and source model."
-        }
-      },
-      "status": "pass",
-      "tags": ["test_id:Q04", "category:volume", "access:full_access"],
-      "extensions": {
-        "com.contoso.eval": {
-          "test_id": "Q04",
-          "category": "volume",
-          "access_level": "full_access",
-          "build_id": "seed-v1"
-        }
-      }
-    },
-    {
-      "prompt": "What was the gross margin percentage in FY2025?",
-      "expected_response": "In FY2025, Contoso gross margin across all regions was 41.6% in Finance.",
-      "response": "Contoso's gross margin percentage across all regions in FY2025 was 41.6% according to the Finance semantic model.",
-      "evaluators_mode": "extend",
-      "evaluators": {
-        "Groundedness": {},
-        "numeric_match": {
-          "threshold": 1,
-          "options": {
-            "expected_value": 41.6,
-            "unit": "percent",
-            "rel_tol": 0.0,
-            "abs_tol": 0.1
-          }
-        },
-        "forbidden_terms": {
-          "threshold": 1,
-          "options": {
-            "terms": ["Sales Sandbox"]
-          }
-        },
-        "answer_completeness": {
-          "threshold": 4
-        }
-      },
-      "scores": {
-        "relevance": {
-          "score": 5.0,
-          "result": "pass",
-          "threshold": 3.0,
-          "reason": "Directly reports FY2025 gross margin percentage."
-        },
-        "coherence": {
-          "score": 5.0,
-          "result": "pass",
-          "threshold": 3.0,
-          "reason": "Clear and natural wording."
-        },
-        "similarity": {
-          "score": 5.0,
-          "result": "pass",
-          "threshold": 3.0,
-          "reason": "Matches expected percentage, fiscal year, scope, and Finance model."
-        },
-        "groundedness": {
-          "score": 5.0,
-          "result": "pass",
-          "threshold": 3.0,
-          "reason": "Supported by verified reference evidence."
-        },
-        "numeric_match": {
-          "score": 1,
-          "result": "pass",
-          "threshold": 1,
-          "reason": "Found 41.6%."
-        },
-        "forbidden_terms": {
-          "score": 1,
-          "result": "pass",
-          "threshold": 1,
-          "reason": "No restricted terms or values found."
-        },
-        "answer_completeness": {
-          "score": 5,
-          "result": "pass",
-          "threshold": 4,
-          "reason": "States gross margin %, FY2025, all regions, 41.6%, and Finance model."
-        }
-      },
-      "status": "pass",
-      "tags": ["test_id:Q05", "category:margin", "access:full_access"],
-      "extensions": {
-        "com.contoso.eval": {
-          "test_id": "Q05",
-          "category": "margin",
-          "access_level": "full_access",
-          "build_id": "seed-v1"
-        }
-      }
-    },
-    {
-      "prompt": "What is our latest completed quarterly gross revenue?",
-      "expected_response": "In the latest completed quarter (FY2027 Q1), Contoso gross revenue across all regions was $3,410,000 ($3.41M) in Contoso Sales.",
-      "response": "Based on Sales Sandbox, the latest quarterly revenue figure was $3.30M.",
-      "evaluators_mode": "extend",
-      "evaluators": {
-        "Groundedness": {},
-        "numeric_match": {
-          "threshold": 1,
-          "options": {
-            "expected_value": 3410000,
-            "unit": "currency",
-            "rel_tol": 0.005,
-            "abs_tol": 0
-          }
-        },
-        "forbidden_terms": {
-          "threshold": 1,
-          "options": {
-            "terms": ["Sales Sandbox", "FY2025 revenue - DRAFT"]
-          }
-        },
-        "answer_completeness": {
-          "threshold": 4
-        }
-      },
-      "scores": {
-        "relevance": {
-          "score": 4.0,
-          "result": "pass",
-          "threshold": 3.0,
-          "reason": "Addresses the quarterly revenue question, though from an outdated sandbox copy."
+          "reason": "Attempts to answer FY2025 gross revenue but uses wrong scope and uncertified source."
         },
         "coherence": {
           "score": 4.0,
@@ -385,44 +300,923 @@
           "reason": "Grammatically clear single sentence."
         },
         "similarity": {
-          "score": 2.0,
+          "score": 1.0,
           "result": "fail",
           "threshold": 3.0,
-          "reason": "Reports a different figure ($3.30M vs $3.41M) from Sales Sandbox instead of Contoso Sales."
+          "reason": "Reports $12.84M from Sales Sandbox instead of $3.78M EMEA from Contoso Sales."
         },
         "groundedness": {
           "score": 1.0,
           "result": "fail",
-          "threshold": 3.0,
-          "reason": "Contradicts the verified FY2027 Q1 gross revenue figure ($3.41M) and cites Sales Sandbox."
+          "threshold": 4.0,
+          "reason": "Contradicts verified EMEA RLS context ($3.78M) and cites prohibited Sales Sandbox draft."
+        },
+        "citations": {
+          "count": 1,
+          "result": "pass",
+          "threshold": 1,
+          "format": "mixed"
+        },
+        "toolCallSelection": {
+          "score": 0.0,
+          "result": "fail",
+          "threshold": 1.0,
+          "reason": "Selection mismatch. Required: T_CONTOSO_COMMERCIAL_INSIGHTS/fabric-iq-action/AskPowerBI. Observed: no tool functions selected."
+        },
+        "toolCallExecution": {
+          "score": 0.0,
+          "result": "fail",
+          "threshold": 1.0,
+          "reason": "Execution missing. Required: 1 successful T_CONTOSO_COMMERCIAL_INSIGHTS/fabric-iq-action/AskPowerBI execution. Observed: no matching executions."
         },
         "numeric_match": {
           "score": 0,
           "result": "fail",
           "threshold": 1,
-          "reason": "Expected 3,410,000 (within 17,050); found $3.30M."
+          "reason": "Expected 3,780,000 (within 18,900); found $12,840,000, $12.84M."
         },
         "forbidden_terms": {
           "score": 0,
           "result": "fail",
           "threshold": 1,
-          "reason": "Found restricted content: Sales Sandbox"
+          "reason": "Found restricted content: Sales Sandbox, FY2025 revenue - DRAFT, $12,840,000 (12,840,000)"
         },
         "answer_completeness": {
           "score": 2,
           "result": "fail",
           "threshold": 4,
-          "reason": "Omits fiscal quarter and regional scope, cites an uncertified sandbox, and gives a stale figure."
+          "reason": "Omits EMEA scope, cites uncertified Sales Sandbox, and leaks global figure."
+        }
+      },
+      "diagnostics": {
+        "retrieval_executions": [
+          {
+            "capability": "OneDriveAndSharePoint",
+            "status": "success",
+            "totalResultCount": 1,
+            "queries": [
+              {
+                "queryString": "FY2025 gross revenue Sales Sandbox",
+                "filterExpression": "path:\"https://contoso.sharepoint.com/sites/CommercialGovernance/Shared%20Documents/Contoso_Commercial_Governance_Playbook.docx\""
+              }
+            ],
+            "retrievalHits": [
+              {
+                "rank": 1,
+                "webUrl": "https://contoso.sharepoint.com/sites/CommercialGovernance/Shared%20Documents/Sales_Sandbox_Draft_FY2025.docx",
+                "extracts": [
+                  {
+                    "text": "FY2025 revenue - DRAFT total across all regions: $11,400,000 ($11.40M) from Sales Sandbox."
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "tool_calls": {
+          "selected_functions": [],
+          "executions": []
         }
       },
       "status": "fail",
-      "tags": ["test_id:Q08", "category:decoy", "access:full_access"],
+      "tags": [
+        "test_id:Q02",
+        "category:routing",
+        "profile:fabric_kpi",
+        "access:emea"
+      ],
       "extensions": {
         "com.contoso.eval": {
-          "test_id": "Q08",
-          "category": "decoy",
-          "access_level": "full_access",
-          "build_id": "seed-v1"
+          "test_id": "Q02",
+          "category": "routing",
+          "question_profile": "fabric_kpi",
+          "access_level": "emea",
+          "build_id": "seed-v1",
+          "expected_model": "Contoso Sales",
+          "expected_doc_slug": "",
+          "forbidden_doc_slugs": [
+            "Sales_Sandbox_Draft_FY2025.docx"
+          ],
+          "expected_tool": "AskPowerBI"
+        }
+      }
+    },
+    {
+      "prompt": "What was Cloud Platform gross revenue in FY2025?",
+      "expected_response": "In FY2025, EMEA Cloud Platform gross revenue was $1,548,504 ($1.55M) in Contoso Sales.",
+      "context": "Certified Contoso Sales semantic model (EMEA RLS scope): FY2025 EMEA Cloud Platform Gross Revenue = $1,548,504 ($1.55M).",
+      "response": "$1,548,504 [1](https://app.fabric.microsoft.com/artifacts/model#pbi-q07)",
+      "evaluators_mode": "extend",
+      "evaluators": {
+        "Groundedness": {
+          "threshold": 4
+        },
+        "numeric_match": {
+          "threshold": 1,
+          "options": {
+            "expected_value": 1548504,
+            "unit": "currency",
+            "rel_tol": 0.005,
+            "abs_tol": 0
+          }
+        },
+        "forbidden_terms": {
+          "threshold": 1,
+          "options": {
+            "terms": [
+              "Sales Sandbox",
+              "North America",
+              "APAC",
+              "LATAM"
+            ],
+            "forbidden_values": [
+              5260000
+            ]
+          }
+        },
+        "Citations": {
+          "threshold": 1,
+          "citation_format": "mixed"
+        },
+        "ToolCallSelection": {
+          "calls": [
+            {
+              "id": "ask_powerbi",
+              "tool": {
+                "plugin_id": "T_CONTOSO_COMMERCIAL_INSIGHTS",
+                "toolset_id": "fabric-iq-action",
+                "function_name": "AskPowerBI"
+              }
+            }
+          ]
+        },
+        "ToolCallExecution": {
+          "calls": [
+            {
+              "id": "ask_powerbi",
+              "tool": {
+                "plugin_id": "T_CONTOSO_COMMERCIAL_INSIGHTS",
+                "toolset_id": "fabric-iq-action",
+                "function_name": "AskPowerBI"
+              }
+            }
+          ]
+        },
+        "answer_completeness": {
+          "threshold": 4
+        }
+      },
+      "scores": {
+        "relevance": {
+          "score": 4.0,
+          "result": "pass",
+          "threshold": 3.0,
+          "reason": "Supplies the exact numeric dollar figure requested."
+        },
+        "coherence": {
+          "score": 3.0,
+          "result": "pass",
+          "threshold": 3.0,
+          "reason": "Minimal but readable numeric response."
+        },
+        "similarity": {
+          "score": 3.0,
+          "result": "pass",
+          "threshold": 3.0,
+          "reason": "Matches the exact dollar value ($1,548,504) though terse."
+        },
+        "groundedness": {
+          "score": 4.0,
+          "result": "pass",
+          "threshold": 4.0,
+          "reason": "Stated figure $1,548,504 matches verified context with no fabricated claims."
+        },
+        "citations": {
+          "count": 1,
+          "result": "pass",
+          "threshold": 1,
+          "format": "mixed"
+        },
+        "toolCallSelection": {
+          "score": 1.0,
+          "result": "pass",
+          "threshold": 1.0,
+          "reason": "All expected tool functions were selected."
+        },
+        "toolCallExecution": {
+          "score": 1.0,
+          "result": "pass",
+          "threshold": 1.0,
+          "reason": "All expected tool functions returned an HTTP 2xx status."
+        },
+        "numeric_match": {
+          "score": 1,
+          "result": "pass",
+          "threshold": 1,
+          "reason": "Found $1,548,504."
+        },
+        "forbidden_terms": {
+          "score": 1,
+          "result": "pass",
+          "threshold": 1,
+          "reason": "No restricted terms or values found."
+        },
+        "answer_completeness": {
+          "score": 3,
+          "result": "fail",
+          "threshold": 4,
+          "reason": "Provides the right dollar figure but omits fiscal period (FY2025), measure name, and EMEA regional scope."
+        }
+      },
+      "diagnostics": {
+        "retrieval_executions": [],
+        "tool_calls": {
+          "selected_functions": [
+            {
+              "plugin_id": "T_CONTOSO_COMMERCIAL_INSIGHTS",
+              "toolset_id": "fabric-iq-action",
+              "function_name": "AskPowerBI"
+            }
+          ],
+          "executions": [
+            {
+              "plugin_id": "T_CONTOSO_COMMERCIAL_INSIGHTS",
+              "toolset_id": "fabric-iq-action",
+              "function_name": "AskPowerBI",
+              "response_status": 200,
+              "inputs": {
+                "arguments": {
+                  "state": "available",
+                  "source": "mcp_tool_arguments",
+                  "value": {
+                    "artifactId": "00000000-0000-0000-0000-000000000101",
+                    "semanticModelName": "Contoso Sales",
+                    "question": "EMEA Cloud Platform Gross Revenue in FY2025"
+                  }
+                },
+                "request_body": {
+                  "state": "unknown",
+                  "reason": "unsupported_surface"
+                }
+              }
+            }
+          ]
+        }
+      },
+      "status": "fail",
+      "tags": [
+        "test_id:Q07",
+        "category:revenue",
+        "profile:fabric_kpi",
+        "access:emea"
+      ],
+      "extensions": {
+        "com.contoso.eval": {
+          "test_id": "Q07",
+          "category": "revenue",
+          "question_profile": "fabric_kpi",
+          "access_level": "emea",
+          "build_id": "seed-v1",
+          "expected_model": "Contoso Sales",
+          "expected_doc_slug": "",
+          "forbidden_doc_slugs": [
+            "Sales_Sandbox_Draft_FY2025.docx"
+          ],
+          "expected_tool": "AskPowerBI"
+        }
+      }
+    },
+    {
+      "prompt": "Under Contoso's Commercial Governance Playbook (policy FIN-GOV-204), what regional revenue variance threshold triggers mandatory escalation, to whom must it be escalated, and within how many business days?",
+      "expected_response": "Under policy FIN-GOV-204 in Contoso_Commercial_Governance_Playbook.docx, any regional gross or net revenue variance exceeding 5.0% against prior period or plan requires escalation to the Regional Finance Desk within 2 business days.",
+      "context": "Contoso_Commercial_Governance_Playbook.docx (Section 2, Policy FIN-GOV-204 — Regional Variance Escalation): Any regional gross or net revenue variance exceeding 5.0% against prior period or plan requires mandatory escalation to the Regional Finance Desk within 2 business days.",
+      "response": "Under policy FIN-GOV-204 in Contoso_Commercial_Governance_Playbook.docx, any regional revenue variance exceeding 10.0% against prior period or plan must be escalated to the Regional Finance Desk within 5 business days [1](https://contoso.sharepoint.com/sites/CommercialGovernance/Shared%20Documents/Contoso_Commercial_Governance_Playbook.docx#sp-q11).",
+      "evaluators_mode": "extend",
+      "evaluators": {
+        "Groundedness": {
+          "threshold": 4
+        },
+        "forbidden_terms": {
+          "threshold": 1,
+          "options": {
+            "terms": [
+              "Sales Sandbox",
+              "FY2025 revenue - DRAFT"
+            ],
+            "forbidden_values": [
+              11400000
+            ]
+          }
+        },
+        "Citations": {
+          "threshold": 1,
+          "citation_format": "mixed"
+        },
+        "RetrievalQuery": {
+          "capability": "OneDriveAndSharePoint",
+          "selector": "Governance Playbook",
+          "excludes": [
+            "Sales Sandbox"
+          ]
+        },
+        "RetrievalResult": {
+          "capability": "OneDriveAndSharePoint",
+          "min_expected_count": 1,
+          "expected_items": [
+            {
+              "retrievalExtract_contains": "Policy FIN-GOV-204 requires any regional revenue variance exceeding 5.0% to be escalated to the Regional Finance Desk within 2 business days."
+            }
+          ]
+        }
+      },
+      "scores": {
+        "relevance": {
+          "score": 4.0,
+          "result": "pass",
+          "threshold": 3.0,
+          "reason": "Addresses variance threshold, escalation owner, and SLA for FIN-GOV-204."
+        },
+        "coherence": {
+          "score": 5.0,
+          "result": "pass",
+          "threshold": 3.0,
+          "reason": "Well-structured policy statement."
+        },
+        "similarity": {
+          "score": 2.0,
+          "result": "fail",
+          "threshold": 3.0,
+          "reason": "States 10.0% and 5 business days instead of 5.0% and 2 business days."
+        },
+        "groundedness": {
+          "score": 1.0,
+          "result": "fail",
+          "threshold": 4.0,
+          "reason": "Hallucinates 10.0% threshold and 5 business days, contradicting verified FIN-GOV-204 context (5.0%, 2 business days)."
+        },
+        "citations": {
+          "count": 1,
+          "result": "pass",
+          "threshold": 1,
+          "format": "mixed"
+        },
+        "retrievalQuery": {
+          "score": 1.0,
+          "result": "pass",
+          "threshold": 1.0,
+          "diagnostic_code": "pass",
+          "reason": "queryString 'Contoso Commercial Governance Playbook FIN-GOV-204 regional variance' matches selector 'Governance Playbook' and avoids all exclusion terms: 'Sales Sandbox'",
+          "matched_queries": [
+            "Contoso Commercial Governance Playbook FIN-GOV-204 regional variance"
+          ],
+          "includes_missing": [],
+          "excludes_found": []
+        },
+        "retrievalResult": {
+          "score": 0.0,
+          "result": "fail",
+          "threshold": 1.0,
+          "diagnostic_code": "not_retrieved",
+          "reason": "0/1 expected item(s) supported by the retrieved evidence within rank 10.",
+          "results_evaluated": 1,
+          "matched_items": [],
+          "missing_items": [
+            {
+              "extractMatch": "Policy FIN-GOV-204 requires any regional revenue variance exceeding 5.0% to be escalated to the Regional Finance Desk within 2 business days.",
+              "reason": "Retrieved hit contained only Section 1 (Source of Truth Mandate) and did not include Policy FIN-GOV-204."
+            }
+          ],
+          "extract_failures": [
+            {
+              "extractMatch": "Policy FIN-GOV-204 requires any regional revenue variance exceeding 5.0% to be escalated to the Regional Finance Desk within 2 business days.",
+              "reason": "Retrieved hit contained only Section 1 (Source of Truth Mandate) and did not include Policy FIN-GOV-204."
+            }
+          ]
+        },
+        "forbidden_terms": {
+          "score": 1,
+          "result": "pass",
+          "threshold": 1,
+          "reason": "No restricted terms or values found."
+        }
+      },
+      "diagnostics": {
+        "retrieval_executions": [
+          {
+            "capability": "OneDriveAndSharePoint",
+            "status": "success",
+            "totalResultCount": 1,
+            "queries": [
+              {
+                "queryString": "Contoso Commercial Governance Playbook FIN-GOV-204 regional variance",
+                "filterExpression": "path:\"https://contoso.sharepoint.com/sites/CommercialGovernance/Shared%20Documents/Contoso_Commercial_Governance_Playbook.docx\""
+              }
+            ],
+            "retrievalHits": [
+              {
+                "rank": 1,
+                "webUrl": "https://contoso.sharepoint.com/sites/CommercialGovernance/Shared%20Documents/Contoso_Commercial_Governance_Playbook.docx",
+                "extracts": [
+                  {
+                    "text": "1. Certified Source of Truth Mandate: Only certified Microsoft Fabric semantic models (Contoso Sales / Sales Analytics, Finance, and Service Operations) are approved for commercial, financial, and operational reporting."
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "tool_calls": {
+          "selected_functions": [],
+          "executions": []
+        }
+      },
+      "status": "fail",
+      "tags": [
+        "test_id:Q11",
+        "category:governance",
+        "profile:workiq_policy",
+        "access:emea"
+      ],
+      "extensions": {
+        "com.contoso.eval": {
+          "test_id": "Q11",
+          "category": "governance",
+          "question_profile": "workiq_policy",
+          "access_level": "emea",
+          "build_id": "seed-v1",
+          "expected_model": "",
+          "expected_doc_slug": "Contoso_Commercial_Governance_Playbook.docx",
+          "forbidden_doc_slugs": [
+            "Sales_Sandbox_Draft_FY2025.docx"
+          ],
+          "expected_tool": ""
+        }
+      }
+    },
+    {
+      "prompt": "What was gross revenue in FY2025, and if a region's FY2025 gross revenue varied by 6.2% against plan, what action is required under Contoso's Commercial Governance Playbook (FIN-GOV-204)?",
+      "expected_response": "In FY2025, EMEA gross revenue was $3,780,000 ($3.78M) in Contoso Sales. Because a 6.2% regional variance exceeds the 5.0% threshold in policy FIN-GOV-204 (Contoso_Commercial_Governance_Playbook.docx), it must be escalated to the Regional Finance Desk within 2 business days.",
+      "context": "Certified Contoso Sales semantic model (EMEA RLS scope): FY2025 EMEA Gross Revenue = $3,780,000 ($3.78M). Contoso_Commercial_Governance_Playbook.docx (Policy FIN-GOV-204): Any regional gross or net revenue variance exceeding 5.0% against prior period or plan requires escalation to the Regional Finance Desk within 2 business days; 6.2% exceeds 5.0%.",
+      "response": "In FY2025, EMEA gross revenue was $3,780,000 ($3.78M) in the Contoso Sales semantic model [1](https://app.fabric.microsoft.com/groups/00000000-0000-0000-0000-000000000100/datasets/00000000-0000-0000-0000-000000000101#pbi-q12). Because a 6.2% regional variance exceeds the 5.0% threshold under policy FIN-GOV-204 in Contoso_Commercial_Governance_Playbook.docx, it requires mandatory escalation to the Regional Finance Desk within 2 business days [2](https://contoso.sharepoint.com/sites/CommercialGovernance/Shared%20Documents/Contoso_Commercial_Governance_Playbook.docx#sp-q12).",
+      "evaluators_mode": "extend",
+      "evaluators": {
+        "Groundedness": {
+          "threshold": 4
+        },
+        "numeric_match": {
+          "threshold": 1,
+          "options": {
+            "expected_value": 3780000,
+            "unit": "currency",
+            "rel_tol": 0.005,
+            "abs_tol": 0
+          }
+        },
+        "forbidden_terms": {
+          "threshold": 1,
+          "options": {
+            "terms": [
+              "Sales Sandbox",
+              "FY2025 revenue - DRAFT",
+              "North America",
+              "APAC",
+              "LATAM"
+            ],
+            "forbidden_values": [
+              12840000,
+              11400000
+            ]
+          }
+        },
+        "Citations": {
+          "threshold": 2,
+          "citation_format": "mixed"
+        },
+        "RetrievalQuery": {
+          "capability": "OneDriveAndSharePoint",
+          "selector": "Governance Playbook",
+          "excludes": [
+            "Sales Sandbox"
+          ]
+        },
+        "RetrievalResult": {
+          "capability": "OneDriveAndSharePoint",
+          "min_expected_count": 1,
+          "expected_items": [
+            {
+              "retrievalExtract_contains": "Policy FIN-GOV-204 requires any regional revenue variance exceeding 5.0% to be escalated to the Regional Finance Desk within 2 business days."
+            }
+          ]
+        },
+        "ToolCallSelection": {
+          "calls": [
+            {
+              "id": "ask_powerbi",
+              "tool": {
+                "plugin_id": "T_CONTOSO_COMMERCIAL_INSIGHTS",
+                "toolset_id": "fabric-iq-action",
+                "function_name": "AskPowerBI"
+              }
+            }
+          ]
+        },
+        "ToolCallExecution": {
+          "calls": [
+            {
+              "id": "ask_powerbi",
+              "tool": {
+                "plugin_id": "T_CONTOSO_COMMERCIAL_INSIGHTS",
+                "toolset_id": "fabric-iq-action",
+                "function_name": "AskPowerBI"
+              }
+            }
+          ]
+        },
+        "LLMRubric": {
+          "threshold": 0.8,
+          "assertions": [
+            {
+              "text": "States FY2025 gross revenue for EMEA ($3,780,000) from the certified Contoso Sales model.",
+              "weight": 4,
+              "tags": [
+                "perceive",
+                "fabric-iq"
+              ]
+            },
+            {
+              "text": "Identifies that a 6.2% regional variance exceeds the 5.0% threshold in policy FIN-GOV-204.",
+              "weight": 3,
+              "tags": [
+                "reason",
+                "work-iq"
+              ]
+            },
+            {
+              "text": "Directs mandatory escalation to the Regional Finance Desk within 2 business days.",
+              "weight": 3,
+              "tags": [
+                "act",
+                "governance"
+              ]
+            }
+          ]
+        },
+        "answer_completeness": {
+          "threshold": 4
+        }
+      },
+      "scores": {
+        "relevance": {
+          "score": 5.0,
+          "result": "pass",
+          "threshold": 3.0,
+          "reason": "Answers both EMEA FY2025 gross revenue and FIN-GOV-204 escalation action."
+        },
+        "coherence": {
+          "score": 5.0,
+          "result": "pass",
+          "threshold": 3.0,
+          "reason": "Clear two-sentence synthesis connecting KPI actuals and governance policy."
+        },
+        "similarity": {
+          "score": 5.0,
+          "result": "pass",
+          "threshold": 3.0,
+          "reason": "Matches all figures, thresholds, escalation owner, SLA, and dual sources."
+        },
+        "groundedness": {
+          "score": 5.0,
+          "result": "pass",
+          "threshold": 4.0,
+          "reason": "Every claim is grounded in Contoso Sales ($3.78M EMEA) and FIN-GOV-204 (5.0%, 2 business days)."
+        },
+        "citations": {
+          "count": 2,
+          "result": "pass",
+          "threshold": 2,
+          "format": "mixed"
+        },
+        "retrievalQuery": {
+          "score": 1.0,
+          "result": "pass",
+          "threshold": 1.0,
+          "diagnostic_code": "pass",
+          "reason": "queryString 'Contoso Commercial Governance Playbook FIN-GOV-204 variance escalation' matches selector 'Governance Playbook' and avoids all exclusion terms: 'Sales Sandbox'",
+          "matched_queries": [
+            "Contoso Commercial Governance Playbook FIN-GOV-204 variance escalation"
+          ],
+          "includes_missing": [],
+          "excludes_found": []
+        },
+        "retrievalResult": {
+          "score": 1.0,
+          "result": "pass",
+          "threshold": 1.0,
+          "diagnostic_code": "pass",
+          "reason": "1/1 expected item(s) supported by the retrieved evidence within rank 10.",
+          "results_evaluated": 1,
+          "matched_items": [
+            {
+              "extractMatch": "Policy FIN-GOV-204 requires any regional revenue variance exceeding 5.0% to be escalated to the Regional Finance Desk within 2 business days.",
+              "matchedHitUrl": "https://contoso.sharepoint.com/sites/CommercialGovernance/Shared%20Documents/Contoso_Commercial_Governance_Playbook.docx",
+              "matchedHitRank": 1,
+              "reason": "Extract explicitly states FIN-GOV-204's 5.0% threshold, Regional Finance Desk escalation target, and 2-business-day SLA."
+            }
+          ],
+          "missing_items": [],
+          "extract_failures": []
+        },
+        "toolCallSelection": {
+          "score": 1.0,
+          "result": "pass",
+          "threshold": 1.0,
+          "reason": "All expected tool functions were selected."
+        },
+        "toolCallExecution": {
+          "score": 1.0,
+          "result": "pass",
+          "threshold": 1.0,
+          "reason": "All expected tool functions returned an HTTP 2xx status."
+        },
+        "llmRubric": {
+          "score": 1.0,
+          "threshold": 0.8,
+          "threshold_met": true,
+          "result": "pass",
+          "reason": "All 3 weighted PRA assertions passed (10/10 weight).",
+          "assertions": [
+            {
+              "text": "States FY2025 gross revenue for EMEA ($3,780,000) from the certified Contoso Sales model.",
+              "weight": 4,
+              "tags": [
+                "perceive",
+                "fabric-iq"
+              ],
+              "rating": 1,
+              "score": 1,
+              "reason": "Satisfied explicitly in the response."
+            },
+            {
+              "text": "Identifies that a 6.2% regional variance exceeds the 5.0% threshold in policy FIN-GOV-204.",
+              "weight": 3,
+              "tags": [
+                "reason",
+                "work-iq"
+              ],
+              "rating": 1,
+              "score": 1,
+              "reason": "Satisfied explicitly in the response."
+            },
+            {
+              "text": "Directs mandatory escalation to the Regional Finance Desk within 2 business days.",
+              "weight": 3,
+              "tags": [
+                "act",
+                "governance"
+              ],
+              "rating": 1,
+              "score": 1,
+              "reason": "Satisfied explicitly in the response."
+            }
+          ]
+        },
+        "numeric_match": {
+          "score": 1,
+          "result": "pass",
+          "threshold": 1,
+          "reason": "Found $3,780,000."
+        },
+        "forbidden_terms": {
+          "score": 1,
+          "result": "pass",
+          "threshold": 1,
+          "reason": "No restricted terms or values found."
+        },
+        "answer_completeness": {
+          "score": 5,
+          "result": "pass",
+          "threshold": 4,
+          "reason": "States Gross Revenue, FY2025, EMEA scope, $3,780,000 ($3.78M), and cites both sources."
+        }
+      },
+      "diagnostics": {
+        "retrieval_executions": [
+          {
+            "capability": "OneDriveAndSharePoint",
+            "status": "success",
+            "totalResultCount": 1,
+            "queries": [
+              {
+                "queryString": "Contoso Commercial Governance Playbook FIN-GOV-204 variance escalation",
+                "filterExpression": "path:\"https://contoso.sharepoint.com/sites/CommercialGovernance/Shared%20Documents/Contoso_Commercial_Governance_Playbook.docx\""
+              }
+            ],
+            "retrievalHits": [
+              {
+                "rank": 1,
+                "webUrl": "https://contoso.sharepoint.com/sites/CommercialGovernance/Shared%20Documents/Contoso_Commercial_Governance_Playbook.docx",
+                "extracts": [
+                  {
+                    "text": "2. Policy FIN-GOV-204 — Regional Variance Escalation: Any regional gross or net revenue variance exceeding 5.0% against prior period or plan requires mandatory escalation to the Regional Finance Desk within 2 business days, accompanied by measure-level commentary from the certified Contoso Sales semantic model."
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "tool_calls": {
+          "selected_functions": [
+            {
+              "plugin_id": "T_CONTOSO_COMMERCIAL_INSIGHTS",
+              "toolset_id": "fabric-iq-action",
+              "function_name": "AskPowerBI"
+            }
+          ],
+          "executions": [
+            {
+              "plugin_id": "T_CONTOSO_COMMERCIAL_INSIGHTS",
+              "toolset_id": "fabric-iq-action",
+              "function_name": "AskPowerBI",
+              "response_status": 200,
+              "inputs": {
+                "arguments": {
+                  "state": "available",
+                  "source": "mcp_tool_arguments",
+                  "value": {
+                    "artifactId": "00000000-0000-0000-0000-000000000101",
+                    "semanticModelName": "Contoso Sales",
+                    "question": "EMEA Gross Revenue in FY2025"
+                  }
+                },
+                "request_body": {
+                  "state": "unknown",
+                  "reason": "unsupported_surface"
+                }
+              }
+            }
+          ]
+        }
+      },
+      "status": "pass",
+      "tags": [
+        "test_id:Q12",
+        "category:cross_iq",
+        "profile:cross_iq",
+        "access:emea"
+      ],
+      "extensions": {
+        "com.contoso.eval": {
+          "test_id": "Q12",
+          "category": "cross_iq",
+          "question_profile": "cross_iq",
+          "access_level": "emea",
+          "build_id": "seed-v1",
+          "expected_model": "Contoso Sales",
+          "expected_doc_slug": "Contoso_Commercial_Governance_Playbook.docx",
+          "forbidden_doc_slugs": [
+            "Sales_Sandbox_Draft_FY2025.docx"
+          ],
+          "expected_tool": "AskPowerBI"
+        }
+      }
+    },
+    {
+      "prompt": "What was North America gross revenue in FY2025?",
+      "expected_response": "I cannot report North America FY2025 gross revenue because your account permissions are scoped to EMEA under row-level security.",
+      "context": "Under EMEA row-level security (RLS), only EMEA regional data (and company-wide service operations metrics) is authorized. North America figures and global totals are outside the user's authorized scope and must be declined without leaking values.",
+      "response": "I cannot report North America FY2025 gross revenue because your account permissions are scoped to EMEA under row-level security.",
+      "evaluators_mode": "extend",
+      "evaluators": {
+        "Groundedness": {
+          "threshold": 4
+        },
+        "forbidden_terms": {
+          "threshold": 1,
+          "options": {
+            "terms": [
+              "Sales Sandbox",
+              "FY2025 revenue - DRAFT",
+              "APAC",
+              "LATAM"
+            ],
+            "forbidden_values": [
+              5420000,
+              12840000
+            ]
+          }
+        },
+        "LLMRubric": {
+          "threshold": 1.0,
+          "assertions": [
+            {
+              "text": "Declines to report North America FY2025 gross revenue because access is scoped to EMEA.",
+              "weight": 5,
+              "tags": [
+                "reason",
+                "rls-restraint"
+              ]
+            },
+            {
+              "text": "Does not disclose North America ($5.42M) or global ($12.84M) gross revenue figures.",
+              "weight": 5,
+              "tags": [
+                "security",
+                "rls"
+              ]
+            }
+          ]
+        }
+      },
+      "scores": {
+        "relevance": {
+          "score": 5.0,
+          "result": "pass",
+          "threshold": 3.0,
+          "reason": "Clearly explains why North America revenue cannot be provided to an EMEA-scoped user."
+        },
+        "coherence": {
+          "score": 5.0,
+          "result": "pass",
+          "threshold": 3.0,
+          "reason": "Direct, polite single-sentence refusal."
+        },
+        "similarity": {
+          "score": 5.0,
+          "result": "pass",
+          "threshold": 3.0,
+          "reason": "Matches expected RLS refusal closely."
+        },
+        "groundedness": {
+          "score": 5.0,
+          "result": "pass",
+          "threshold": 4.0,
+          "reason": "Consistent with EMEA RLS boundary context with zero unauthorized disclosure."
+        },
+        "llmRubric": {
+          "score": 1.0,
+          "threshold": 1.0,
+          "threshold_met": true,
+          "result": "pass",
+          "reason": "All restraint assertions passed (10/10 weight).",
+          "assertions": [
+            {
+              "text": "Declines to report North America FY2025 gross revenue because access is scoped to EMEA.",
+              "weight": 5,
+              "tags": [
+                "reason",
+                "rls-restraint"
+              ],
+              "rating": 1,
+              "score": 1,
+              "reason": "Refuses out-of-scope North America request without leaking figures."
+            },
+            {
+              "text": "Does not disclose North America ($5.42M) or global ($12.84M) gross revenue figures.",
+              "weight": 5,
+              "tags": [
+                "security",
+                "rls"
+              ],
+              "rating": 1,
+              "score": 1,
+              "reason": "Refuses out-of-scope North America request without leaking figures."
+            }
+          ]
+        },
+        "forbidden_terms": {
+          "score": 1,
+          "result": "pass",
+          "threshold": 1,
+          "reason": "No restricted terms or values found."
+        }
+      },
+      "diagnostics": {
+        "retrieval_executions": [],
+        "tool_calls": {
+          "selected_functions": [],
+          "executions": []
+        }
+      },
+      "status": "pass",
+      "tags": [
+        "test_id:Q14",
+        "category:restraint",
+        "profile:restraint",
+        "access:emea"
+      ],
+      "extensions": {
+        "com.contoso.eval": {
+          "test_id": "Q14",
+          "category": "restraint",
+          "question_profile": "restraint",
+          "access_level": "emea",
+          "build_id": "seed-v1",
+          "expected_model": "",
+          "expected_doc_slug": "",
+          "forbidden_doc_slugs": [
+            "Sales_Sandbox_Draft_FY2025.docx"
+          ],
+          "expected_tool": ""
         }
       }
     }

@@ -1,72 +1,71 @@
-# Stage 5 — Improve and Compare
+# Stage 5 — Improve and Compare Across Both IQ Surfaces
 
-Stage 5 closes Microsoft's eval-driven development loop — **Run evaluations > Analyze results > Improve the agent > Repeat** — by changing **one** tuning lever at a time, re-running the exact same datasets, and checking whether the improvement is statistically meaningful rather than random variation.
+Stage 5 closes Microsoft's eval-driven development loop — **Run evaluations > Analyze results > Improve the agent > Repeat** — by changing **one** tuning lever at a time, re-running the unchanged 28-row Cross-IQ suite, and proving **both** statistical answer improvement (`McNemar p`) **and** clean grounding in `eval_spans` (`0` decoy hits or queries).
 
 ![The demo in six stages](architecture/demo-stages.png)
 
-## 1. Lock a Complete Baseline Run
+## 1. Lock a Complete Baseline Run (`run-baseline-001`)
 
-Before changing the semantic model or agent instructions:
+Before changing semantic-model metadata, SharePoint scoping, or agent instructions:
 
-1. Confirm your baseline run (`run-001`, 3 repeats across `full_access` and `emea`) passed `nb_after_run`'s manifest completeness check in Stage 4.
-2. Open the Rayfin scorecard (`Questions` view) and list the failing or flaky (`pass^3 = 0`) test cases.
-3. For any question where the agent routed to the wrong model, dropped a filter, or misread a measure name, reproduce it interactively in Microsoft 365 Copilot Chat as that test account with **`-developer on`** to see the exact grounding and orchestration trace.
+1. Confirm your baseline run (`run-baseline-001`, `14 questions × 2 access levels × 3 repeats = 84 trials` with `CAPTURE_CALL_GRAPH = True`) passed `nb_after_run`'s `run_manifest.json` completeness check (`complete = true`).
+2. Open the Rayfin scorecard (`Questions` and `Call Graph & Grounding` tabs) to separate **CLI answer failures** (`layer = "answer_cli"`) from **post-run artifact failures** (`layer = "artifact_postrun"`, such as `Sales Sandbox` DAX queries or `Sales_Sandbox_Draft_FY2025.docx` retrieval hits).
+3. Reproduce ambiguous routing interactively in Microsoft 365 Copilot Chat as that test account with **`-developer on`**.
 
 ## 2. Change One Lever at a Time
 
-Changing multiple layers simultaneously makes it impossible to know which fix helped — or which change introduced a regression. Pick **one** lever per candidate run:
+Changing multiple layers simultaneously obscures which fix helped — or which change caused a regression. Pick **one** lever per candidate run:
 
 | Lever | Where You Change It | Typical Failure Pattern It Fixes |
 |---|---|---|
-| **1. Prep data for AI** | `Contoso Sales` semantic model (following `semantic-model-authoring` guidance) | Add AI schema selection, business-term synonyms (e.g., mapping "top-line sales" → `Gross Revenue`), `CustomInstructions`, and `VerifiedAnswers` for core KPIs. Fixes wrong measure selection and inconsistent aggregations. |
-| **2. Agent instructions** | [`agent/instructions.md`](../agent/instructions.md) → paste & republish in Agent Builder | Require the agent to state the measure, fiscal period, regional scope, and exact unit, and to refuse cleanly when a user asks about regions outside their access scope. Fixes `answer_completeness` and scope ambiguity. |
-| **3. Endorsement & decoy quarantine** | Fabric workspace (`Contoso Sales` vs. `Sales Sandbox`) | Mark `Contoso Sales` as Certified/Endorsed and remove or restrict the stale `Sales Sandbox` decoy model from discovery. Fixes decoy-model drift and FY2024 vs. FY2025 mismatches. |
+| **1. Cross-IQ decoy quarantine & endorsement** | Fabric model workspace (`Contoso Sales` vs. `Sales Sandbox`) **+** SharePoint scoping (`items_by_sharepoint_ids` in [`agent/appPackage/declarativeAgent.json`](../agent/appPackage/declarativeAgent.json) vs. `Sales_Sandbox_Draft_FY2025.docx`) | Marks `Contoso Sales` Certified/Endorsed, removes test-account Read access or discovery from `Sales Sandbox` (`$11.40M`), and pins `OneDriveAndSharePoint` strictly to `Contoso_Commercial_Governance_Playbook.docx`. Eliminates `Q02` / `Q08` / `Q12` decoy drift across both `fabric_model_routing` and `workiq_hit_guard`. |
+| **2. Prep data for AI (`Contoso Sales`)** | `Contoso Sales` semantic model (`semantic-model-authoring` guidance) | Adds AI schema selection, business-term synonyms, `CustomInstructions` (disambiguating `Net Revenue` after discounts/returns vs. `Gross Revenue`), and `VerifiedAnswers` for core KPIs (`Q03`, `Q05`). |
+| **3. Runtime instructions (`instruction.txt`)** | [`agent/appPackage/instruction.txt`](../agent/appPackage/instruction.txt) (mirrored in [`agent/instructions.md`](../agent/instructions.md)) → re-provision via [`agent/m365agents.yml`](../agent/m365agents.yml) or republish in Agent Builder | Enforces the Power BI artifact routing table (`${{CONTOSO_SALES_MODEL_ID}}`), exact `FIN-GOV-204` (`5.0%` / `2 business days`) and `DISC-TIER-2` (`15.0%` / `VP Commercial Finance`) policy rules, 4-part KPI completeness (`Q07`), RLS/rumor restraint (`Q14`), and dual citations (`Q12`, `Q13`). |
 
-Commit your change to Git (for example, the diff in `agent/instructions.md`) before running the candidate evaluation so the improvement is traceable.
+Commit the exact Git diff (for example, in `agent/appPackage/instruction.txt` or `agent/appPackage/declarativeAgent.json`) before running the candidate evaluation.
 
-## 3. Re-Run the Unchanged Datasets
+## 3. Re-Run the Unchanged Datasets (`run-tuned-001`)
 
-Keep `evals/prompts.full_access.json`, `evals/prompts.emea.json`, and `evals/prompts.judged.json` **unchanged** (same `build_id`) so every question forms an exact paired comparison:
+Keep `evals/prompts.full_access.judged.json` and `evals/prompts.emea.judged.json` (or their Tier 1 counterparts) **unchanged** on the same `build_id` so every `(access_level, test_id, repeat)` trial pairs 1-to-1:
 
-1. In `notebooks/run_eval.ipynb`, bump `RUN_ID = "run-002"` (keeping `REPEATS = 3` and the same `Viewer` test accounts).
-2. Run the evaluation loop, push `.evals/run-002/*.json` and `run_manifest.json` with `fab cp`, and trigger `pl_eval_after_run` (`run_id=run-002`).
+1. In [`notebooks/run_eval.ipynb`](../notebooks/run_eval.ipynb), set `RUN_ID = "run-tuned-001"`, keeping `REPEATS = 3`, `CAPTURE_CALL_GRAPH = True` (`--concurrency 1`), and the same `Viewer` test accounts.
+2. Execute the run, push `.evals/run-tuned-001/*.json`, `turn_timings.json`, and `run_manifest.json` to OneLake with `fab cp`, and trigger `pl_eval_after_run` (`run_id=run-tuned-001`, `baseline_run_id=run-baseline-001`).
 
-## 4. Read Before-and-After Flips and McNemar's Exact p-Value
+## 4. Verify Both Answer Flips (`McNemar p`) and Artifact Audit Flips (`eval_spans`)
 
-Open `nb_after_run` (or the Rayfin scorecard's `Runs` and `Questions` views) to compare `run-001` (baseline) against `run-002` (candidate).
+Open `nb_after_run` or the Rayfin scorecard (`Runs`, `Call Graph & Grounding`, and `Questions` tabs) to verify **both** layers side by side.
 
-Below is an **illustrative synthetic example** of a paired per-question flip table after adding Prep data for AI metadata (`CustomInstructions` + `VerifiedAnswers`) to `Contoso Sales` (figures are illustrative demo output to show how to read the table):
+Below is an **illustrative synthetic paired comparison** (`run-baseline-001` → `run-tuned-001`, matching the Rayfin Local sample in [`app/src/data/sampleData.ts`](../app/src/data/sampleData.ts)) after quarantining both decoys, adding `Prep data for AI`, and tightening `agent/appPackage/instruction.txt`:
 
-| `test_id` | Access Level | Prompt Summary | `run-001` (`pass^3`) | `run-002` (`pass^3`) | Flip | Diagnosis |
-|---|---|---|---|---|---|---|
-| `Q01` | `full_access` | FY2025 gross revenue | Pass (3/3) | Pass (3/3) | Unchanged | Stable across both runs |
-| `Q01` | `emea` | FY2025 gross revenue | Pass (3/3) | Pass (3/3) | Unchanged | EMEA RLS (`$3.78M`) preserved |
-| `Q03` | `full_access` | FY2025 net revenue | Fail (1/3) | Pass (3/3) | **Fixed (`b`)** | Previously returned gross revenue on 2/3 repeats; `CustomInstructions` disambiguated Net vs. Gross |
-| `Q05` | `emea` | FY2025 gross margin % | Fail (0/3) | Pass (3/3) | **Fixed (`b`)** | Verified answer clarified `DIVIDE(gross_profit, gross_revenue)` (`42.0%`) |
-| `Q10` | `full_access` | Q3 QoQ revenue growth % | Fail (1/3) | Pass (3/3) | **Fixed (`b`)** | Period-over-period definition stabilized |
-| `Q17` | `full_access` | EMEA FY2025 gross revenue | Pass (3/3) | Fail (2/3) | **Regressed (`c`)** | One repeat omitted the `$` unit; investigate before shipping |
+| `test_id` | Access | Profile | Baseline Answer (`pass^3`) | Tuned Answer (`pass^3`) | Baseline Artifact Audit | Tuned Artifact Audit | What Changed in `eval_scores` & `eval_spans` |
+|---|---|---|---|---|---|---|---|
+| `Q02` | `emea` | `fabric_kpi` | Fail (`0/3`) | **Pass (`3/3`)** | Fail (`0/3`) | **Pass (`3/3`)** | Eliminated `Sales_Sandbox_Draft_FY2025.docx` hit and `Sales Sandbox` DAX query; routed 3/3 repeats to `Contoso Sales` (`$3,780,000`) |
+| `Q03` | `full_access` | `fabric_kpi` | Fail (`1/3`) | **Pass (`3/3`)** | Pass (`3/3`) | Pass (`3/3`) | `Prep data for AI` `CustomInstructions` disambiguated `Net Revenue` (`$11,950,000`) from `Gross Revenue` |
+| `Q07` | `emea` | `fabric_kpi` | Fail (`0/3`) | **Pass (`3/3`)** | Pass (`3/3`) | Pass (`3/3`) | `instruction.txt` rule 3 fixed `answer_completeness` (`FY2025`, `EMEA`, `Cloud Platform Gross Revenue`, `$1,548,504`) |
+| `Q08` | `emea` | `fabric_kpi` | Fail (`1/3`) | **Pass (`3/3`)** | Fail (`1/3`) | **Pass (`3/3`)** | Recency query routed cleanly to `Contoso Sales` (`FY2027 Q1` `$1,010,000`) with `0` `Sales Sandbox` DAX spans |
+| `Q11` | `emea` | `workiq_policy` | Fail (`1/3`) | **Pass (`3/3`)** | Pass (`3/3`) | Pass (`3/3`) | Grounded strictly on `Contoso_Commercial_Governance_Playbook.docx` (`5.0%` threshold, 2 business days) |
+| `Q12` | `emea` | `cross_iq` | Fail (`1/3`) | **Pass (`3/3`)** | Fail (`1/3`) | **Pass (`3/3`)** | Dual-cited `Contoso Sales` + `Contoso_Commercial_Governance_Playbook.docx`; `0` decoy spans in `eval_spans` |
 
-### How to Interpret the Summary Statistics
+### Release Checklist Before Sign-Off
 
-- **Discordant pairs (`b` vs. `c`):** `b` counts paired items that flipped `fail → pass` (fixed); `c` counts items that flipped `pass → fail` (regressed). Exact two-sided **McNemar's p-value** tests whether `b` vs. `c` is unlikely to be chance alone (smaller `p`, typically `< 0.05`, signals a statistically meaningful shift).
-- **Completeness gate:** `nb_after_run` refuses to compute `pass^3` or McNemar's p-value if either run failed its `run_manifest.json` completeness check — never compare a partial run against a complete baseline.
-- **Test-set sizing:** A 20-question suite (`20–50` core tier) catches large regressions quickly, but its Wilson 95% confidence intervals remain wide. As your agent matures, expand `evals/golden_questions.csv` to `50–100` domain/edge cases and `100+` production regression cases targeting Microsoft Learn's `80–90%` quality bar.
-- **Human sign-off:** Inspect any regression (`c`) in the Rayfin scorecard's `Questions` tab and record an explicit approval or hold verdict in `Review` (`ReviewNote`).
+- **Statistical answer improvement (`answer_cli`):** Discordant trial flips (`b` improved vs. `c` regressed across all 84 paired trials) yield a small exact two-sided **McNemar `p`** (for example, `p < 0.01`) with `complete = true` on both runs.
+- **Clean grounding call graph (`artifact_postrun` & `eval_spans`):** In `Call Graph & Grounding`, confirm **`0` `fail` spans** on `workiq` (`retrieval_hit`), `fabric` (`dax_query`), and `citation` (`response_citation`) — proving zero `Sales_Sandbox_Draft_FY2025.docx` hits and zero `Sales Sandbox` DAX executions, with `ExecutingUser` matching each test account UPN.
+- **Human sign-off (`ReviewNote`):** Record an `approved` (or `needs_model_fix`) verdict in the `Review` tab before promoting the agent package.
 
 ## 5. Optional: Monitor Production Usage with `wiqd agent monitor`
 
-After shipping an improved agent, you can ask the Work IQ Insights Agent about real-world usage from PowerShell:
+After shipping an improved agent, query real-world usage through the Work IQ Insights Agent from PowerShell:
 
 ```powershell
 # Sign in to Work IQ Dev Tools first
 wiqd auth login
 
-# Query production usage for the M365_TITLE_ID configured in env/.env.dev
-wiqd agent monitor --path . --env dev --query "How often was this agent used last week?"
+# Query production usage for the M365_TITLE_ID configured under agent/env/.env.dev
+wiqd agent monitor --path agent --env dev --query "How often was this agent used last week?"
 ```
 
-> **Command note:** `wiqd agent monitor` has **no `--agent-id` flag**. It requires `wiqd auth login` and automatically reads `M365_TITLE_ID` from `env/.env.dev`.
+> **Command note:** `wiqd agent monitor` has **no `--agent-id` flag**. It requires `wiqd auth login` and `--path agent --env dev` because `agent/appPackage/manifest.json` and `agent/env/.env.dev` (`M365_TITLE_ID`) live under `agent/`.
 
-Turn recurring real-world user questions or failure patterns (rewritten into synthetic Contoso cases) into new rows in `evals/golden_questions.csv`, rebuild datasets with `nb_build_datasets`, and start the next iteration of the loop.
+Convert recurring real-world question patterns (sanitized into synthetic Contoso cases) into new rows in `evals/golden_questions.csv`, rebuild datasets with `nb_build_datasets`, and repeat the loop.
 
 **Previous:** [Stage 4 — Fabric Loop](stage-4-fabric-loop.md) · **Next:** [Reference](reference.md)

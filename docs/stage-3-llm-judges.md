@@ -1,89 +1,117 @@
-# Stage 3 — LLM Judges and Quality Gates
+# Stage 3 — 3-Tier Judge Progression (Without Azure/Foundry vs. With Azure/Foundry)
 
-Stage 3 layers **LLM-as-judge quality signals** on top of Stage 2's deterministic checks (`evaluators_mode: "extend"`), routes grading to your own **Microsoft Foundry** project (`--judge-backend azure`), adds an optional `.prompty` completeness rubric, and enforces a pass-rate gate with `--threshold 0.85`.
+Stage 3 layers **LLM-as-judge quality signals** (`evaluators_mode: "extend"`) onto Stage 2's deterministic and telemetry checks, demonstrates what **each of the three evaluation tiers** unlocks without vs. with Azure / Microsoft Foundry, provides full cohort parity across `full_access` and `emea`, and enforces a CI-ready `--threshold 0.85` gate.
 
 ![One evaluation cycle, step by step](architecture/evaluation-loop.png)
 
-## 1. Choose the Judge Backend
+## 1. 3-Tier Evaluation Progression Comparison
 
-| Judge Backend | CLI Flag | Where Prompts & Answers Go | Recommended Use |
-|---|---|---|---|
-| **Microsoft Foundry / Azure OpenAI** | `--judge-backend azure` | Your **demo Azure subscription** (Foundry project with GPT-5 series model) | **Recommended** for real tenants, Stage 3+, and any release gate |
-| **GitHub Copilot** *(default in `wiqd`)* | `--judge-backend github-copilot` | GitHub Copilot judge service (via `gh auth login`) | Stage 1 synthetic Contoso trials only |
+Teams can adopt evaluation incrementally — starting with **`$0` deterministic checks**, adding **zero-Azure GitHub Copilot LLM grading** on synthetic data, and graduating to **Azure / Microsoft Foundry** for custom `.prompty` rubrics, tenant RBAC, pinned judge deployments, and cloud evaluation governance:
 
-## 2. Configure Microsoft Foundry and Local Environment Variables
+| Tier | Judge CLI / Config | Azure / Foundry Needed? | Evaluators Active | Cost, Governance & Limits | Frozen EMEA Cohort Result (`samples/captured/`) |
+|---|---|---|---|---|---|
+| **Tier 1 · Deterministic & Telemetry** | `evaluators_mode: "replace"` (`prompts.<access>.json`) | **No** | `numeric_match`, `forbidden_terms`, `Citations`, `RetrievalQuery`, count-only `RetrievalResult`, `ToolCallSelection`, `ToolCallExecution` | **`$0` LLM judge cost**; deterministic CI speed; misses prose hallucinations & incomplete framing | **`13/14` pass (`92.9%`)** — Catches **`Q02`** (`$12.84M` RLS leak + `Sales Sandbox` decoy); misses `Q11` & `Q07` |
+| **Tier 2 · GitHub Copilot Judge** | `--judge-backend github-copilot` (`gh auth login`, optional `GITHUB_COPILOT_JUDGE_MODEL`) | **No** | Tier 1 + built-in `Relevance`, `Coherence`, `Similarity`, `Groundedness` (`threshold: 3`), `LLMRubric`, and `RetrievalResult` extract entailment | Zero Azure setup; synthetic / non-regulated dev trials; model defaults to `auto`; no Foundry cloud run history | **`12/14` pass (`85.7%`)** — Catches **`Q02` + `Q11`** (`10.0%` vs. `5.0%` `FIN-GOV-204` policy hallucination); passes terse `Q07` |
+| **Tier 3 · Azure / Microsoft Foundry** | `--judge-backend azure` (`AZURE_AI_PROJECT_ENDPOINT`, `AZURE_AI_OPENAI_ENDPOINT`, `AZURE_AI_MODEL_NAME`) | **Yes** (Demo Azure subscription + Foundry project) | Tier 2 + stricter `Groundedness` (`threshold: 4`) + custom `.prompty` **`answer_completeness`** (`threshold: 4`) | Tenant Entra RBAC (`az login`) & Azure data boundary; pinned deployment (`gpt-5-mini`); Foundry cloud evaluation runs | **`11/14` pass (`78.6%`, fails `0.85` gate)** — Catches **`Q02` + `Q11` + `Q07`** (bare `"$1,548,504 [1]"` missing measure, `FY2025` period, and `EMEA` scope) |
 
-1. In your **demo Azure subscription**, create or reuse a **Microsoft Foundry** project with a **GPT-5 series** model deployment.
-2. Assign your signed-in workstation account the **Azure AI Developer** (or **Azure AI User** / Foundry User) RBAC role on the Foundry project.
-3. Sign in from PowerShell:
+## 2. Configure Azure / Microsoft Foundry (Tier 3)
+
+1. In your **demo Azure subscription**, create or reuse a **Microsoft Foundry** project with a pinned **GPT-5 series** deployment (such as `gpt-5-mini`).
+2. Assign your signed-in workstation account the **Azure AI Developer** (or **Azure AI User**) RBAC role on the Foundry project and sign in:
 
    ```powershell
    az login
    ```
 
-4. Add your judge settings to gitignored `env/.env.dev.user` (modeled on [`env/.env.dev.example`](../env/.env.dev.example) — **never commit** `.env.*.user`):
+3. Populate gitignored `env/.env.dev` from [`env/.env.dev.example`](../env/.env.dev.example) (`--env dev` in CLI v2 loads `env/.env.dev` + optional `env/.env.local.user`; **never commit** `env/.env.dev` or `.env.*.user`):
 
    ```dotenv
-   # Built-in LLM evaluators (Relevance, Coherence, Similarity, Groundedness) via Microsoft Foundry
-   AZURE_AI_PROJECT_ENDPOINT=https://<foundry-resource>.services.ai.azure.com/api/projects/<project-name>
-   AZURE_AI_MODEL_NAME=<gpt-5-deployment-name>
+   # Built-in LLM evaluators (Relevance, Coherence, Similarity, Groundedness) + Foundry cloud runs
+   AZURE_AI_PROJECT_ENDPOINT="https://<foundry-account>.services.ai.azure.com/api/projects/<project>"
+   AZURE_AI_MODEL_NAME="gpt-5-mini"
+
+   # Required on --judge-backend azure for custom .prompty evaluators (answer_completeness),
+   # LLMRubric, and RetrievalResult extract entailment
+   AZURE_AI_OPENAI_ENDPOINT="https://<openai-resource>.openai.azure.com/"
+   AZURE_AI_API_VERSION="2024-12-01-preview"
    ```
 
-### Important Caveat for Custom `.prompty` Evaluators (`answer_completeness`)
+> **Custom `.prompty` note (`answer_completeness`):** [`custom-evaluators/answer_completeness/answer_completeness.py`](../custom-evaluators/answer_completeness/answer_completeness.py) supports CLI v2's `judge` injection (`ConstructorKind.PORTABLE`) while preserving CLI v1 `model_config` compatibility. When running with `wiqd agent eval --judge-backend azure`, configure both the Foundry project variables and the Azure OpenAI endpoint variables above so built-in evaluators, `LLMRubric`, `RetrievalResult` extract entailment, and [`answer_completeness.prompty`](../custom-evaluators/answer_completeness/answer_completeness.prompty) all execute cleanly.
 
-Built-in LLM evaluators (`Relevance`, `Coherence`, `Similarity`, `Groundedness`) work with the two Foundry project variables above. **Custom `.prompty` evaluators** — including [`custom-evaluators/answer_completeness/answer_completeness.py`](../custom-evaluators/answer_completeness/answer_completeness.py) and [`answer_completeness.prompty`](../custom-evaluators/answer_completeness/answer_completeness.prompty) — additionally require **Azure OpenAI connection variables**:
+## 3. Full `full_access` + `emea` Judged Parity & `context`-Backed `Groundedness`
 
-```dotenv
-# Required when running custom .prompty evaluators such as answer_completeness
-AZURE_AI_OPENAI_ENDPOINT=https://<openai-resource>.openai.azure.com/
-AZURE_AI_API_VERSION=2024-12-01-preview
-AZURE_AI_MODEL_NAME=<deployment-name>
+In Milestone M7, both access levels have dedicated `schemaVersion: "2.1.0"` judged suites (emitted automatically by `nb_build_datasets` in Stage 4):
+
+- [`evals/prompts.full_access.judged.json`](../evals/prompts.full_access.judged.json) — 14 judged PRA items for `tester.full@contoso.com` (also mirrored in [`evals/prompts.judged.json`](../evals/prompts.judged.json)).
+- [`evals/prompts.emea.judged.json`](../evals/prompts.emea.judged.json) — 14 judged PRA items for `tester.emea@contoso.com`.
+
+When `USE_JUDGED_DATASET = True` in [`notebooks/run_eval.ipynb`](../notebooks/run_eval.ipynb), the runner resolves `prompts.<access>.judged.json` per account and refuses to run `full_access` ground truth against restricted users.
+
+### CLI v2 (`2.1.0`) `Groundedness` Evidence Upgrade
+
+In `@microsoft/m365-copilot-eval@2.0.0-preview2` (`schemaVersion: "2.1.0"`), built-in **`Groundedness` evaluates `response` against nonblank `items[].context`**, falling back to `expected_response` only when `context` is omitted or blank:
+
+```python
+grounding_context = item_context if item_context and item_context.strip() else expected_response
 ```
 
-If you only configure `AZURE_AI_PROJECT_ENDPOINT` and `AZURE_AI_MODEL_NAME`, built-in LLM evaluators run normally while `answer_completeness` returns `{"error": "INCONCLUSIVE: answer_completeness requires Azure OpenAI model_config ..."}` cleanly until the Azure OpenAI variables are configured (or omit `answer_completeness` from the item's `evaluators` map).
+Every row in [`evals/golden_questions.csv`](../evals/golden_questions.csv) and `evals/prompts.*.judged.json` populates verified `context` facts (certified semantic model values + exact SharePoint policy clauses) alongside `expected_response`.
 
-## 3. Inspect `evals/prompts.judged.json` and What Each Grader Proves
+### What Each Stage 3 Grader Proves
 
-[`evals/prompts.judged.json`](../evals/prompts.judged.json) uses `"schemaVersion": "1.11.0"`, top-level `"default_evaluators": { "Relevance": {}, "Coherence": {}, "Similarity": {} }`, and item-level `"evaluators_mode": "extend"` so the built-in LLM graders run **alongside** `Groundedness`, deterministic correctness checks, and `answer_completeness`:
+| Grader | Type | What It Checks |
+|---|---|---|
+| `numeric_match` & `forbidden_terms` | Local Python (`custom-evaluators/`) | Exact/tolerant KPI numbers and absence of restricted strings/values (`$0` cost). |
+| `Citations`, `RetrievalQuery`, `ToolCall*` | Built-in CLI v2 telemetry | Citation counts (`mixed`), SharePoint query terms, and `AskPowerBI` HTTP `2xx` execution. |
+| `RetrievalResult` (`expected_items`) | Built-in CLI v2 + LLM entailment | Verifies `OneDriveAndSharePoint` hit count **and** checks `retrievalExtract_contains` against `FIN-GOV-204` / `DISC-TIER-2` policy text (`Q11`–`Q13`). |
+| `Relevance`, `Coherence`, `Similarity` | Built-in LLM (`default_evaluators`) | Prompt alignment, prose clarity, and semantic similarity against `expected_response`. |
+| `Groundedness` (`threshold: 4` in Tier 3) | Built-in LLM | Claim-by-claim support against verified `items[].context` (catches `Q11`'s `10%` vs. `5%` policy hallucination). |
+| `LLMRubric` (`threshold: 0.8` / `1.0`) | Built-in weighted assertion rubric | Scores multi-part PRA assertions (`perceive` / `reason` / `act`) on Cross-IQ (`Q12`, `Q13`, `threshold: 0.8`) and restraint (`Q14`, `threshold: 1.0`) items. |
+| `answer_completeness` (`threshold: 4`) | Custom `.prompty` (`custom-evaluators/answer_completeness/`) | Requires every KPI answer to state the **measure name**, **fiscal period**, **authorized scope**, and **exact figure with unit** (catches terse `Q07`). |
 
-| Grader | Type | What It Checks | What It Does **Not** Prove |
-|---|---|---|---|
-| `numeric_match` | Code (`custom-evaluators/numeric_match/`) | Exact/tolerant match of signed, scaled (`K`/`M`/`B`), currency, and `%` numbers against truth DAX | Prose clarity or whether the stated scope/period is explained |
-| `forbidden_terms` | Code (`custom-evaluators/forbidden_terms/`) | Output-level guardrail catching forbidden strings and format-normalized restricted values | Engine-side RLS enforcement or certified model routing (combine with `Viewer` accounts + Stage 4 DAX trace) |
-| `Relevance` | Built-in LLM | Whether the response directly addresses the user's prompt | Numeric accuracy |
-| `Coherence` | Built-in LLM | Logical structure and readability of the prose | Factual grounding |
-| `Similarity` | Built-in LLM | Semantic alignment between the agent's answer and `expected_response` | Exact digit precision (use `numeric_match` for numbers) |
-| `Groundedness` | Built-in LLM | Support of claims against the provided evidence *(see caveat below)* | Direct verification of live DAX/document retrieval |
-| `answer_completeness` | Custom `.prompty` (`custom-evaluators/answer_completeness/`, threshold `4`/5) | Whether the response explicitly states the measure, fiscal period, access/regional scope, and numeric figure | Requires Azure OpenAI env vars (`AZURE_AI_OPENAI_ENDPOINT`, `AZURE_AI_API_VERSION`, `AZURE_AI_MODEL_NAME`) |
-
-> **Groundedness evidence caveat:** Current Evaluations CLI runners pass `expected_response` as the Groundedness evidence input — **not** the item's `context` field and **not** the rows or documents retrieved by the agent. Always write verified facts (measure, figure, fiscal period, and regional scope) directly into `expected_response` so `Groundedness` measures faithful alignment with verified truth.
-
-## 4. Run with `--judge-backend azure` and `--threshold 0.85`
+## 4. Run Live Judged Evaluations (`--threshold 0.85`)
 
 ```powershell
-wiqd agent eval --path . --agent-id "T_<agent-id>" -c evals/prompts.judged.json --env dev `
-  --account tester.full@contoso.com --judge-backend azure --threshold 0.85 `
-  -o .evals/run-002/full-r1.json
+$env:M365_COPILOT_EVAL_PATH = "$HOME\.wiqd\eval-versions\2.0.0-preview2\node_modules\.bin\runevals.cmd"
+
+# FullAccess judged suite (Tier 3 Azure / Microsoft Foundry + 85% gate)
+wiqd agent eval --path . --agent-id "T_CONTOSO_COMMERCIAL_INSIGHTS" -c evals/prompts.full_access.judged.json `
+  --env dev --account tester.full@contoso.com --judge-backend azure --threshold 0.85 `
+  -o .evals/run-002/full_access-r1.json
+
+# EMEA RLS judged suite (Tier 3 Azure / Microsoft Foundry + 85% gate)
+wiqd agent eval --path . --agent-id "T_CONTOSO_COMMERCIAL_INSIGHTS" -c evals/prompts.emea.judged.json `
+  --env dev --account tester.emea@contoso.com --judge-backend azure --threshold 0.85 `
+  -o .evals/run-002/emea-r1.json
 ```
 
-### How `--threshold 0.85` Is Calculated
+`--threshold 0.85` computes **`passed_items / total_items >= 0.85`**, preserving `pass`, `fail`, `partial`, and `error` item states (`0` = gate passed; `1` = gate failed).
 
-- `--threshold 0.85` aligns with Microsoft Learn's `80–90%` quality bar and computes **passed items divided by total items** (`passed_items / total_items >= 0.85`).
-- Each test case ends with an explicit item status: `pass`, `fail`, `partial`, or `error`.
-- Only `pass` items increment the numerator; `partial` and `error` items (such as `INCONCLUSIVE` numeric checks or transient judge errors) are preserved cleanly and cause the gate to fail if too many items degrade.
-- Exit code `0` means the run met `>= 85%` item pass rate; exit code `1` fails a release gate cleanly.
+## 5. Offline 3-Tier Comparison Demo (`runevals --evaluate-only` on `samples/captured/`)
 
-## 5. Re-Score Saved Answers Offline with `runevals --evaluate-only`
-
-When you iterate on a `.prompty` rubric or test a newer judge model, you do **not** need to re-invoke the deployed agent, spend extra Copilot credits, or sign in as the test accounts again. Re-score saved responses directly with standalone `runevals`:
+[`samples/captured/`](../samples/captured/) ships **the exact same 14 captured EMEA responses and A2A `diagnostics`** configured for each tier so you can compare Tier 1, Tier 2, and Tier 3 in minutes with **`0` Copilot credits** and **no Microsoft 365 test-account sign-in**:
 
 ```powershell
-npx -y --package @microsoft/m365-copilot-eval@latest runevals `
-  --evaluate-only `
-  --prompts-file .evals/run-002/full-r1.json `
-  --output .evals/run-002/full-r1-rescore.html
+# 1. Tier 1 — $0 Deterministic & Telemetry only (13/14 pass: catches Q02; misses Q11 & Q07;
+#    pass --judge-backend github-copilot so standalone runevals skips startup Azure OpenAI env validation)
+npx -y --package @microsoft/m365-copilot-eval@2.0.0-preview2 runevals `
+  --evaluate-only samples/captured/emea-captured-tier1-deterministic.json `
+  --judge-backend github-copilot `
+  --output .evals/captured-tier1.html
+
+# 2. Tier 2 — GitHub Copilot judge, no Azure setup (12/14 pass: catches Q02 + Q11 policy hallucination)
+npx -y --package @microsoft/m365-copilot-eval@2.0.0-preview2 runevals `
+  --evaluate-only samples/captured/emea-captured-tier2-copilot.json `
+  --judge-backend github-copilot `
+  --output .evals/captured-tier2.html
+
+# 3. Tier 3 — Azure / Microsoft Foundry + .prompty answer_completeness (11/14 pass: catches Q02 + Q11 + Q07)
+npx -y --package @microsoft/m365-copilot-eval@2.0.0-preview2 runevals `
+  --evaluate-only samples/captured/emea-captured-tier3-foundry.json `
+  --judge-backend azure --env dev `
+  --output .evals/captured-tier3.html
 ```
 
-This replays only the local code graders and configured Azure LLM judges against the captured responses.
+> **CLI v2 flag note:** In `@microsoft/m365-copilot-eval@2.0.0-preview2`, `--evaluate-only <file>` takes the captured file path directly (do **not** combine `--evaluate-only` with `--prompts-file` or `--m365-agent-id`). The Rayfin scorecard's `Runs` tab ([Stage 4](stage-4-fabric-loop.md)) also renders this exact 3-tier frozen-cohort comparison side by side.
 
 **Previous:** [Stage 2 — Correct Answers](stage-2-correct-answers.md) · **Next:** [Stage 4 — Fabric Loop](stage-4-fabric-loop.md)

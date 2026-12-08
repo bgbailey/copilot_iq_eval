@@ -1,6 +1,6 @@
 {
   "properties": {
-    "description": "Post-run Microsoft Fabric pipeline for Work IQ Copilot evaluations: ingests JSON results into eval_lh Delta tables, verifies completeness, and computes Wilson CIs, pass^k, and McNemar comparison.",
+    "description": "Post-run Microsoft Fabric pipeline for Work IQ Copilot evaluations: ingests JSON results and turn_timings.json into eval_lh Delta tables (including eval_spans), correlates SemanticModelLogs DAX queries, runs post-run artifact audits, and computes Wilson CIs, pass^k, and McNemar comparison.",
     "activities": [
       {
         "name": "Run_nb_after_run",
@@ -30,6 +30,41 @@
                 "type": "Expression"
               },
               "type": "string"
+            },
+            "monitoring_query_uri": {
+              "value": {
+                "value": "@pipeline().parameters.monitoring_query_uri",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "monitoring_database": {
+              "value": {
+                "value": "@pipeline().parameters.monitoring_database",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "sandbox_monitoring_query_uri": {
+              "value": {
+                "value": "@pipeline().parameters.sandbox_monitoring_query_uri",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "sandbox_monitoring_database": {
+              "value": {
+                "value": "@pipeline().parameters.sandbox_monitoring_database",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "account_map_json": {
+              "value": {
+                "value": "@pipeline().parameters.account_map_json",
+                "type": "Expression"
+              },
+              "type": "string"
             }
           }
         }
@@ -43,11 +78,32 @@
       "baseline_run_id": {
         "type": "string",
         "defaultValue": ""
+      },
+      "monitoring_query_uri": {
+        "type": "string",
+        "defaultValue": ""
+      },
+      "monitoring_database": {
+        "type": "string",
+        "defaultValue": ""
+      },
+      "sandbox_monitoring_query_uri": {
+        "type": "string",
+        "defaultValue": ""
+      },
+      "sandbox_monitoring_database": {
+        "type": "string",
+        "defaultValue": ""
+      },
+      "account_map_json": {
+        "type": "string",
+        "defaultValue": "{}"
       }
     },
     "annotations": [
       "copilot_iq_eval",
-      "m6"
+      "m6",
+      "m7"
     ]
   }
 }

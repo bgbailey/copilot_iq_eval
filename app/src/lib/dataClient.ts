@@ -1,16 +1,24 @@
-import { SAMPLE_DATASET, SEEDED_SAMPLE_NOTES } from '../data/sampleData';
+import { SAMPLE_DATASET, SAMPLE_SPANS, SEEDED_SAMPLE_NOTES } from '../data/sampleData';
 import type {
+  ArtifactAuditStatus,
   AuthSnapshot,
+  CorrelationStatus,
   EvalExpectedRow,
   EvalItemRow,
   EvalItemStatus,
   EvalRunRow,
   EvalScoreResult,
   EvalScoreRow,
+  EvalSpanRow,
   LiveDaxCheckResult,
+  QuestionProfile,
   ReviewNoteRow,
   ReviewStatus,
+  RunSpansResult,
   ScorecardDataset,
+  ScoreLayer,
+  SpanKind,
+  SpanLayer,
 } from './types';
 
 type RawRow = Record<string, unknown>;
@@ -22,6 +30,7 @@ interface PageLike {
 }
 
 interface QueryChainLike {
+  where?: (conditions: Record<string, unknown>) => QueryChainLike;
   orderBy(order: Record<string, 'asc' | 'desc'>): QueryChainLike;
   first(n: number): QueryChainLike;
   after(cursor: string): QueryChainLike;
@@ -33,9 +42,148 @@ interface EntityClientLike {
   select(fields: string[]): QueryChainLike;
 }
 
-const NOTES_STORAGE_KEY = 'contoso.eval.scorecard.reviewNotes.v2';
+const NOTES_STORAGE_KEY = 'contoso.eval.scorecard.reviewNotes.v3';
 const PAGE_SIZE = 500;
 const MAX_ROWS = 10000;
+
+const EXPECTED_FIELDS_M7 = [
+  'build_id',
+  'test_id',
+  'access_level',
+  'question_profile',
+  'model',
+  'truth_value',
+  'truth_dax',
+  'expected_doc_slug',
+  'forbidden_doc_slugs',
+  'expected_tool',
+  'built_utc',
+];
+const EXPECTED_FIELDS_M6 = [
+  'build_id',
+  'test_id',
+  'access_level',
+  'model',
+  'truth_value',
+  'truth_dax',
+  'built_utc',
+];
+
+const RUNS_FIELDS_M7 = [
+  'run_id',
+  'build_id',
+  'access_level',
+  'repeat',
+  'started_utc',
+  'agent_id',
+  'dataset',
+  'cli_version',
+  'judge_backend',
+  'judge_model',
+  'items',
+  'passed',
+  'complete',
+  'telemetry_mode',
+  'monitoring_status',
+];
+const RUNS_FIELDS_M6 = [
+  'run_id',
+  'build_id',
+  'access_level',
+  'repeat',
+  'started_utc',
+  'agent_id',
+  'dataset',
+  'cli_version',
+  'judge_backend',
+  'judge_model',
+  'items',
+  'passed',
+  'complete',
+];
+
+const ITEMS_FIELDS_M7 = [
+  'run_id',
+  'access_level',
+  'repeat',
+  'test_id',
+  'category',
+  'question_profile',
+  'prompt',
+  'expected_response',
+  'response',
+  'status',
+  'passed',
+  'error',
+  'artifact_audit_status',
+  'correlation_status',
+  'acquisition_ms',
+  'attributed_fabric_dax_ms',
+  'fabric_cpu_ms',
+  'non_dax_turn_elapsed_ms',
+];
+const ITEMS_FIELDS_M6 = [
+  'run_id',
+  'access_level',
+  'repeat',
+  'test_id',
+  'category',
+  'prompt',
+  'expected_response',
+  'response',
+  'status',
+  'passed',
+  'error',
+];
+
+const SCORES_FIELDS_M7 = [
+  'run_id',
+  'access_level',
+  'repeat',
+  'test_id',
+  'evaluator',
+  'score',
+  'threshold',
+  'result',
+  'reason',
+  'layer',
+];
+const SCORES_FIELDS_M6 = [
+  'run_id',
+  'access_level',
+  'repeat',
+  'test_id',
+  'evaluator',
+  'score',
+  'threshold',
+  'result',
+  'reason',
+];
+
+const SPANS_FIELDS_M7 = [
+  'run_id',
+  'access_level',
+  'repeat',
+  'test_id',
+  'span_id',
+  'parent_span_id',
+  'span_order',
+  'layer',
+  'span_kind',
+  'artifact_name',
+  'artifact_id_or_url',
+  'operation',
+  'status',
+  'correlation_status',
+  'started_utc',
+  'ended_utc',
+  'duration_ms',
+  'cpu_time_ms',
+  'executing_user',
+  'detail_preview',
+  'detail_sha256',
+  'is_truncated',
+];
 
 let memoryNotes: ReviewNoteRow[] | null = null;
 
@@ -91,10 +239,76 @@ function asStatus(value: unknown, passed: boolean): EvalItemStatus {
   return passed ? 'pass' : 'fail';
 }
 
+function asQuestionProfile(value: unknown, category = ''): QuestionProfile {
+  const s = asStr(value).toLowerCase();
+  if (s === 'fabric_kpi' || s === 'workiq_policy' || s === 'cross_iq' || s === 'restraint') {
+    return s;
+  }
+  const cat = category.toLowerCase();
+  if (cat === 'policy' || cat === 'workiq_policy') return 'workiq_policy';
+  if (cat === 'cross_iq') return 'cross_iq';
+  if (cat === 'restraint') return 'restraint';
+  return 'fabric_kpi';
+}
+
+function asArtifactAuditStatus(value: unknown): ArtifactAuditStatus {
+  const s = asStr(value).toLowerCase();
+  if (s === 'pass' || s === 'fail' || s === 'unverified' || s === 'not_applicable') {
+    return s;
+  }
+  return 'unverified';
+}
+
+function asCorrelationStatus(value: unknown): CorrelationStatus {
+  const s = asStr(value).toLowerCase();
+  if (
+    s === 'matched_unique' ||
+    s === 'matched_multi' ||
+    s === 'ambiguous_overlap' ||
+    s === 'none_observed' ||
+    s === 'unsequenced_concurrency' ||
+    s === 'monitoring_error' ||
+    s === 'monitoring_unconfigured' ||
+    s === 'not_applicable'
+  ) {
+    return s;
+  }
+  return 'monitoring_unconfigured';
+}
+
 function asScoreResult(value: unknown): EvalScoreResult {
   const s = asStr(value).toLowerCase();
   if (s === 'pass' || s === 'fail' || s === 'error') return s;
   return 'fail';
+}
+
+function asScoreLayer(value: unknown): ScoreLayer {
+  const s = asStr(value).toLowerCase();
+  if (s === 'artifact_postrun') return 'artifact_postrun';
+  return 'answer_cli';
+}
+
+function asSpanLayer(value: unknown): SpanLayer {
+  const s = asStr(value).toLowerCase();
+  if (s === 'turn' || s === 'workiq' || s === 'mcp' || s === 'fabric' || s === 'citation') {
+    return s;
+  }
+  return 'turn';
+}
+
+function asSpanKind(value: unknown): SpanKind {
+  const s = asStr(value).toLowerCase();
+  if (
+    s === 'a2a_turn' ||
+    s === 'retrieval_query' ||
+    s === 'retrieval_hit' ||
+    s === 'tool_call' ||
+    s === 'dax_query' ||
+    s === 'response_citation'
+  ) {
+    return s;
+  }
+  return 'a2a_turn';
 }
 
 function asReviewStatus(value: unknown): ReviewStatus {
@@ -111,12 +325,20 @@ function generateUuid(): string {
   return `${seg()}${seg()}-${seg()}-4${seg().slice(1)}-a${seg().slice(1)}-${seg()}${seg()}${seg()}`;
 }
 
-async function readAllRows(entity: EntityClientLike | undefined, fields: string[]): Promise<RawRow[]> {
+async function readAllRows(
+  entity: EntityClientLike | undefined,
+  fields: string[],
+  whereConditions?: Record<string, unknown>,
+): Promise<RawRow[]> {
   if (!entity) return [];
   const rows: RawRow[] = [];
   let cursor: string | undefined;
   for (;;) {
-    let chain = entity.select(fields).first(PAGE_SIZE);
+    let chain = entity.select(fields);
+    if (whereConditions && typeof chain.where === 'function') {
+      chain = chain.where(whereConditions);
+    }
+    chain = chain.first(PAGE_SIZE);
     if (cursor) chain = chain.after(cursor);
     if (!chain.executePaginated) {
       return chain.execute();
@@ -127,6 +349,21 @@ async function readAllRows(entity: EntityClientLike | undefined, fields: string[
       return rows;
     }
     cursor = page.endCursor;
+  }
+}
+
+async function readWithM6Fallback(
+  entity: EntityClientLike | undefined,
+  m7Fields: string[],
+  m6Fields: string[],
+): Promise<{ rows: RawRow[]; usedFallback: boolean }> {
+  try {
+    const rows = await readAllRows(entity, m7Fields);
+    return { rows, usedFallback: false };
+  } catch {
+    // Rolling-upgrade safety: if live Lakehouse still has M6 columns, fall back cleanly.
+    const rows = await readAllRows(entity, m6Fields);
+    return { rows, usedFallback: true };
   }
 }
 
@@ -197,34 +434,31 @@ export async function loadScorecardData(preferSample = false): Promise<Scorecard
   const bridge = await import('./rayfinBridge');
   const evals = bridge.rayfinClient.connectors.evals as unknown as Record<string, EntityClientLike | undefined>;
 
-  const [rawExpected, rawRuns, rawItems, rawScores] = await Promise.all([
-    readAllRows(evals.eval_expected ?? evals.EvalExpected, [
-      'build_id', 'test_id', 'access_level', 'model', 'truth_value', 'truth_dax', 'built_utc',
-    ]),
-    readAllRows(evals.eval_runs ?? evals.EvalRuns ?? evals.EvalRun, [
-      'run_id', 'build_id', 'access_level', 'repeat', 'started_utc', 'agent_id',
-      'dataset', 'cli_version', 'judge_backend', 'judge_model', 'items', 'passed', 'complete',
-    ]),
-    readAllRows(evals.eval_items ?? evals.EvalItems ?? evals.EvalItem, [
-      'run_id', 'access_level', 'repeat', 'test_id', 'category', 'prompt',
-      'expected_response', 'response', 'status', 'passed', 'error',
-    ]),
-    readAllRows(evals.eval_scores ?? evals.EvalScores ?? evals.EvalScore, [
-      'run_id', 'access_level', 'repeat', 'test_id', 'evaluator', 'score', 'threshold', 'result', 'reason',
-    ]),
+  const [expRes, runsRes, itemsRes, scoresRes] = await Promise.all([
+    readWithM6Fallback(evals.eval_expected ?? evals.EvalExpected, EXPECTED_FIELDS_M7, EXPECTED_FIELDS_M6),
+    readWithM6Fallback(evals.eval_runs ?? evals.EvalRuns ?? evals.EvalRun, RUNS_FIELDS_M7, RUNS_FIELDS_M6),
+    readWithM6Fallback(evals.eval_items ?? evals.EvalItems ?? evals.EvalItem, ITEMS_FIELDS_M7, ITEMS_FIELDS_M6),
+    readWithM6Fallback(evals.eval_scores ?? evals.EvalScores ?? evals.EvalScore, SCORES_FIELDS_M7, SCORES_FIELDS_M6),
   ]);
 
-  const expected: EvalExpectedRow[] = rawExpected.map((r) => ({
+  const schemaFallback =
+    expRes.usedFallback || runsRes.usedFallback || itemsRes.usedFallback || scoresRes.usedFallback;
+
+  const expected: EvalExpectedRow[] = expRes.rows.map((r) => ({
     build_id: asStr(pick(r, 'build_id', 'buildId')),
     test_id: asStr(pick(r, 'test_id', 'testId')),
     access_level: asStr(pick(r, 'access_level', 'accessLevel')),
-    model: asStr(pick(r, 'model'), 'Sales Analytics'),
+    question_profile: asQuestionProfile(pick(r, 'question_profile', 'questionProfile')),
+    model: asStr(pick(r, 'model'), 'Contoso Sales'),
     truth_value: asNum(pick(r, 'truth_value', 'truthValue')),
     truth_dax: asStr(pick(r, 'truth_dax', 'truthDax')),
+    expected_doc_slug: asStr(pick(r, 'expected_doc_slug', 'expectedDocSlug')),
+    forbidden_doc_slugs: asStr(pick(r, 'forbidden_doc_slugs', 'forbiddenDocSlugs')),
+    expected_tool: asStr(pick(r, 'expected_tool', 'expectedTool')),
     built_utc: asStr(pick(r, 'built_utc', 'builtUtc')),
   }));
 
-  const runs: EvalRunRow[] = rawRuns.map((r) => ({
+  const runs: EvalRunRow[] = runsRes.rows.map((r) => ({
     run_id: asStr(pick(r, 'run_id', 'runId')),
     build_id: asStr(pick(r, 'build_id', 'buildId')),
     access_level: asStr(pick(r, 'access_level', 'accessLevel')),
@@ -238,26 +472,42 @@ export async function loadScorecardData(preferSample = false): Promise<Scorecard
     items: asInt(pick(r, 'items'), 0),
     passed: asInt(pick(r, 'passed'), 0),
     complete: asBool(pick(r, 'complete'), false),
+    telemetry_mode: asStr(pick(r, 'telemetry_mode', 'telemetryMode')),
+    monitoring_status: asStr(pick(r, 'monitoring_status', 'monitoringStatus')),
   }));
 
-  const items: EvalItemRow[] = rawItems.map((r) => {
+  const items: EvalItemRow[] = itemsRes.rows.map((r) => {
     const passed = asBool(pick(r, 'passed'), false);
+    const category = asStr(pick(r, 'category'));
+    const acq = asNum(pick(r, 'acquisition_ms', 'acquisitionMs'));
+    const daxMs = asNum(pick(r, 'attributed_fabric_dax_ms', 'attributedFabricDaxMs'));
+    const nonDax =
+      asNum(pick(r, 'non_dax_turn_elapsed_ms', 'nonDaxTurnElapsedMs')) ??
+      (acq !== null ? Math.max(0, acq - (daxMs ?? 0)) : null);
+
     return {
       run_id: asStr(pick(r, 'run_id', 'runId')),
       access_level: asStr(pick(r, 'access_level', 'accessLevel')),
       repeat: asInt(pick(r, 'repeat'), 1),
       test_id: asStr(pick(r, 'test_id', 'testId')),
-      category: asStr(pick(r, 'category')),
+      category,
+      question_profile: asQuestionProfile(pick(r, 'question_profile', 'questionProfile'), category),
       prompt: asStr(pick(r, 'prompt')),
       expected_response: asStr(pick(r, 'expected_response', 'expectedResponse')),
       response: asStr(pick(r, 'response')),
       status: asStatus(pick(r, 'status'), passed),
       passed,
       error: asNullableStr(pick(r, 'error')),
+      artifact_audit_status: asArtifactAuditStatus(pick(r, 'artifact_audit_status', 'artifactAuditStatus')),
+      correlation_status: asCorrelationStatus(pick(r, 'correlation_status', 'correlationStatus')),
+      acquisition_ms: acq,
+      attributed_fabric_dax_ms: daxMs,
+      fabric_cpu_ms: asNum(pick(r, 'fabric_cpu_ms', 'fabricCpuMs')),
+      non_dax_turn_elapsed_ms: nonDax,
     };
   });
 
-  const scores: EvalScoreRow[] = rawScores.map((r) => ({
+  const scores: EvalScoreRow[] = scoresRes.rows.map((r) => ({
     run_id: asStr(pick(r, 'run_id', 'runId')),
     access_level: asStr(pick(r, 'access_level', 'accessLevel')),
     repeat: asInt(pick(r, 'repeat'), 1),
@@ -267,6 +517,7 @@ export async function loadScorecardData(preferSample = false): Promise<Scorecard
     threshold: asNum(pick(r, 'threshold')),
     result: asScoreResult(pick(r, 'result')),
     reason: asStr(pick(r, 'reason')),
+    layer: asScoreLayer(pick(r, 'layer')),
   }));
 
   return {
@@ -275,8 +526,101 @@ export async function loadScorecardData(preferSample = false): Promise<Scorecard
     items,
     scores,
     source: 'live',
+    schemaFallback,
     loadedAt: new Date().toISOString(),
   };
+}
+
+function mapRawSpan(r: RawRow): EvalSpanRow {
+  return {
+    run_id: asStr(pick(r, 'run_id', 'runId')),
+    access_level: asStr(pick(r, 'access_level', 'accessLevel')),
+    repeat: asInt(pick(r, 'repeat'), 1),
+    test_id: asStr(pick(r, 'test_id', 'testId')),
+    span_id: asStr(pick(r, 'span_id', 'spanId')),
+    parent_span_id: asNullableStr(pick(r, 'parent_span_id', 'parentSpanId')),
+    span_order: asInt(pick(r, 'span_order', 'spanOrder'), 0),
+    layer: asSpanLayer(pick(r, 'layer')),
+    span_kind: asSpanKind(pick(r, 'span_kind', 'spanKind')),
+    artifact_name: asStr(pick(r, 'artifact_name', 'artifactName')),
+    artifact_id_or_url: asStr(pick(r, 'artifact_id_or_url', 'artifactIdOrUrl')),
+    operation: asStr(pick(r, 'operation')),
+    status: asStr(pick(r, 'status')),
+    correlation_status: asStr(pick(r, 'correlation_status', 'correlationStatus')),
+    started_utc: asStr(pick(r, 'started_utc', 'startedUtc')),
+    ended_utc: asStr(pick(r, 'ended_utc', 'endedUtc')),
+    duration_ms: asNum(pick(r, 'duration_ms', 'durationMs')),
+    cpu_time_ms: asNum(pick(r, 'cpu_time_ms', 'cpuTimeMs')),
+    executing_user: asStr(pick(r, 'executing_user', 'executingUser')),
+    detail_preview: asStr(pick(r, 'detail_preview', 'detailPreview')),
+    detail_sha256: asStr(pick(r, 'detail_sha256', 'detailSha256')),
+    is_truncated: asBool(pick(r, 'is_truncated', 'isTruncated'), false),
+  };
+}
+
+function sortSpans(spans: EvalSpanRow[]): EvalSpanRow[] {
+  return [...spans].sort(
+    (a, b) =>
+      a.access_level.localeCompare(b.access_level) ||
+      a.repeat - b.repeat ||
+      a.test_id.localeCompare(b.test_id) ||
+      a.span_order - b.span_order ||
+      a.span_id.localeCompare(b.span_id),
+  );
+}
+
+/**
+ * Lazily loads `eval_spans` scoped to a single `run_id`.
+ * Uses `.where({ run_id: { eq: runId } })` when supported, with safe client-side
+ * filtering fallback and graceful `spansUnavailable` fallback if `eval_spans` is not
+ * yet deployed on an older M6 Lakehouse.
+ */
+export async function loadRunSpans(
+  runId: string,
+  preferSample = false,
+): Promise<RunSpansResult> {
+  if (!runId) {
+    return { runId: '', spans: [], spansTruncated: false, spansUnavailable: false };
+  }
+
+  if (preferSample || !hasLiveRayfinConfig()) {
+    const filtered = sortSpans(SAMPLE_SPANS.filter((s) => s.run_id === runId));
+    return {
+      runId,
+      spans: filtered,
+      spansTruncated: filtered.length >= MAX_ROWS,
+      spansUnavailable: false,
+    };
+  }
+
+  try {
+    const bridge = await import('./rayfinBridge');
+    const evals = bridge.rayfinClient.connectors.evals as unknown as Record<string, EntityClientLike | undefined>;
+    const spanEntity = evals.eval_spans ?? evals.EvalSpans ?? evals.EvalSpan;
+    if (!spanEntity) {
+      return { runId, spans: [], spansTruncated: false, spansUnavailable: true };
+    }
+
+    let rawRows: RawRow[];
+    try {
+      rawRows = await readAllRows(spanEntity, SPANS_FIELDS_M7, { run_id: { eq: runId } });
+    } catch {
+      // Fallback if connector runtime rejects `.where(...)` filter argument.
+      rawRows = await readAllRows(spanEntity, SPANS_FIELDS_M7);
+    }
+
+    const spansTruncated = rawRows.length >= MAX_ROWS;
+    const mapped = sortSpans(rawRows.map(mapRawSpan).filter((s) => s.run_id === runId));
+    return {
+      runId,
+      spans: mapped,
+      spansTruncated,
+      spansUnavailable: false,
+    };
+  } catch {
+    // Graceful rolling-upgrade fallback when `eval_spans` table is absent on an M6 Lakehouse.
+    return { runId, spans: [], spansTruncated: false, spansUnavailable: true };
+  }
 }
 
 function readLocalNotes(): ReviewNoteRow[] {
@@ -418,7 +762,7 @@ export async function verifyTruthDaxLive(
   if (source === 'sample') {
     return {
       status: 'success',
-      model: expected.model || 'Sales Analytics',
+      model: expected.model || 'Contoso Sales',
       dax,
       columns: ['[v]'],
       rows: [[expected.truth_value]],
@@ -439,7 +783,7 @@ export async function verifyTruthDaxLive(
       );
       return {
         status: 'success',
-        model: expected.model || 'Sales Analytics',
+        model: expected.model || 'Contoso Sales',
         dax,
         columns,
         rows: table?.rows ?? [],
@@ -449,7 +793,7 @@ export async function verifyTruthDaxLive(
     }
     return {
       status: 'error',
-      model: expected.model || 'Sales Analytics',
+      model: expected.model || 'Contoso Sales',
       dax,
       columns: [],
       rows: [],
@@ -460,7 +804,7 @@ export async function verifyTruthDaxLive(
   } catch (err) {
     return {
       status: 'unavailable',
-      model: expected.model || 'Sales Analytics',
+      model: expected.model || 'Contoso Sales',
       dax,
       columns: [],
       rows: [],

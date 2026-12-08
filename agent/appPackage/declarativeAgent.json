@@ -1,0 +1,52 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/copilot/declarative-agent/v1.9/schema.json",
+  "version": "v1.9",
+  "name": "Contoso Commercial Insights",
+  "description": "Cross-IQ commercial analytics and governance assistant for Contoso (@contoso.com), grounded in certified Microsoft Fabric Power BI semantic models and Contoso's SharePoint Commercial Governance Playbook.",
+  "instructions": "$[file('instruction.txt')]",
+  "behavior_overrides": {
+    "special_instructions": {
+      "discourage_model_knowledge": true
+    }
+  },
+  "conversation_starters": [
+    {
+      "title": "FY2025 Gross Revenue KPI",
+      "text": "What was gross revenue in FY2025 in the Contoso Sales report?"
+    },
+    {
+      "title": "Cross-IQ Revenue & Policy",
+      "text": "What was gross revenue in FY2025, and what escalation action is required under FIN-GOV-204 if regional variance exceeds 5%?"
+    },
+    {
+      "title": "Product Margin & Discounts",
+      "text": "What was Cloud Platform gross revenue in FY2025, and who must approve a 17% customer discount under DISC-TIER-2?"
+    },
+    {
+      "title": "EMEA Scope Check",
+      "text": "What was our gross margin percentage and unit volume in Q2 FY2025 for my authorized EMEA scope?"
+    }
+  ],
+  "capabilities": [
+    {
+      "name": "OneDriveAndSharePoint",
+      "items_by_sharepoint_ids": [
+        {
+          "site_id": "${{CONTOSO_SP_SITE_ID}}",
+          "web_id": "${{CONTOSO_SP_WEB_ID}}",
+          "list_id": "${{CONTOSO_SP_LIST_ID}}",
+          "unique_id": "${{CONTOSO_PLAYBOOK_UNIQUE_ID}}"
+        }
+      ]
+    },
+    {
+      "name": "CodeInterpreter"
+    }
+  ],
+  "actions": [
+    {
+      "id": "fabric-iq-action",
+      "file": "ai-plugin.json"
+    }
+  ]
+}
