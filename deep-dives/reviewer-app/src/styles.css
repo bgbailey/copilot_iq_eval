@@ -343,6 +343,28 @@ body {
   vertical-align: top;
 }
 
+.rv-col-question {
+  min-width: 240px;
+  max-width: 360px;
+}
+
+.rv-col-sources {
+  max-width: 260px;
+}
+
+.rv-source-chip {
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+}
+
+.rv-col-checks {
+  min-width: 140px;
+  max-width: 220px;
+  word-break: break-word;
+}
+
 .rv-row-main {
   cursor: pointer;
 }

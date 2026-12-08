@@ -48,6 +48,25 @@ function parseCsvList(csv: string): string[] {
     .filter(Boolean);
 }
 
+function formatSourceLabel(raw: string): string {
+  const trimmed = raw.trim();
+  try {
+    const u = new URL(trimmed);
+    const segments = u.pathname.split('/').filter(Boolean);
+    const last = segments.length > 0 ? decodeURIComponent(segments[segments.length - 1]) : '';
+    if (u.hostname.includes('fabric.microsoft.com') || u.hostname.includes('powerbi.com')) {
+      const hash = u.hash ? ` ${u.hash}` : '';
+      return `Fabric dataset${hash}`;
+    }
+    if (last && /\.[a-z0-9]{2,5}$/i.test(last)) {
+      return last;
+    }
+    return last ? `${u.hostname}/${last}` : u.hostname;
+  } catch {
+    return trimmed.length > 42 ? `${trimmed.slice(0, 39)}...` : trimmed;
+  }
+}
+
 export default function App() {
   const [theme, setTheme] = useState<'light' | 'dark'>(() =>
     typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches
@@ -644,7 +663,7 @@ export default function App() {
                             className="rv-row-main"
                             onClick={() => setExpandedAnswerId(isExpanded ? null : row.answer_id)}
                           >
-                            <td>
+                            <td className="rv-col-question">
                               <strong className="rv-mono">{row.test_id}</strong>
                               {row.repeat > 1 ? <span className="rv-muted"> r{row.repeat}</span> : null}
                               <div className="rv-muted">
@@ -659,20 +678,24 @@ export default function App() {
                                 {row.source_audit_status}
                               </span>
                             </td>
-                            <td>
+                            <td className="rv-col-sources">
                               {cited.length === 0 ? (
                                 <span className="rv-muted">None cited</span>
                               ) : (
                                 <div className="rv-sources">
                                   {cited.map((src, i) => (
-                                    <span key={`${row.answer_id}-src-${i}`} className="rv-chip rv-chip-neutral">
-                                      {src}
+                                    <span
+                                      key={`${row.answer_id}-src-${i}`}
+                                      className="rv-chip rv-chip-neutral rv-source-chip"
+                                      title={src}
+                                    >
+                                      {formatSourceLabel(src)}
                                     </span>
                                   ))}
                                 </div>
                               )}
                             </td>
-                            <td className="rv-mono">{row.failed_checks_csv || '—'}</td>
+                            <td className="rv-mono rv-col-checks">{row.failed_checks_csv || '—'}</td>
                           </tr>
 
                           {isExpanded && (
