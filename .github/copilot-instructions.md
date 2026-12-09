@@ -14,10 +14,11 @@ Earlier milestones are archived at git tags `v0.4-m7` and `v0.3-cfeval`.
 - `agent/advanced/` — pro-code Fabric IQ MCP server declarative agent variant.
 - `env/` — environment templates (`env/.env.agent.example` → `env/.env.agent` for agent runs; `env/.env.chat.example` → `env/.env.chat` with `TENANT_ID` only for Chat runs; never commit `.env.agent`, `.env.chat`, `.env.dev`, or `.env.*.user`).
 - `evals/` — 15 golden questions (`Q01`–`Q15` × 2 roles) in `golden_questions.csv` and schema v2 JSON datasets (`prompts.{full_access,emea}.{agent,chat}.json`).
-- `custom-evaluators/` — custom code checks (`numeric_match`, `forbidden_terms`) and `.prompty` rubric (`answer_completeness`). Directory name is hardcoded by `runevals`.
-- `notebooks/` — workstation runner notebook (`run_eval.ipynb`, `TARGETS = ["chat", "agent"]`, manifest v2, `gate.json`).
+- `custom-evaluators/` — custom code checks (`numeric_match`, `forbidden_terms`, `required_terms`) and `.prompty` rubric (`answer_completeness`). Directory name is hardcoded by `runevals`.
+- `notebooks/` — workstation runner notebook (`run_eval.ipynb`, `TARGETS = ["chat", "agent"]`, manifest v2, 4-decision `gate.json`).
 - `fabric/` — sanitized Microsoft Fabric core items (`eval_lh`, `nb_build_datasets`, `nb_load_results`, `pl_load_results`, `EvalScorecard`).
-- `scripts/` — workstation pre-flight script (`preflight.ps1`), repo validator (`validate_repo.py`), and pinned schema v2.
+- `scripts/` — zero-tenant Q12 replay (`show_q12.py`), workstation pre-flight script (`preflight.ps1`), repo validator (`validate_repo.py`), and pinned schema v2.
+- `tests/` — executable Python stdlib contract regressions (`test_eval_contract.py`) run in CI via `python -m unittest discover -s tests`.
 - `samples/` — synthetic Contoso generators (`samples/contoso/`) and scrubbed fixtures labeled with `capture_mode`.
 - `deep-dives/` — optional modules (`README.md`, DAX call-graph tracing, statistics, judges, 2-tab Rayfin `reviewer-app/`, data-agent evaluation, production monitoring).
 - `docs/` — `tested-with.md`, `release-checklist.md`, `reference.md`, `architecture/` (`approach.png`, `one-run.png`), and redirect stubs for legacy `stage-*.md` links.
@@ -29,7 +30,7 @@ Earlier milestones are archived at git tags `v0.4-m7` and `v0.3-cfeval`.
 3. **Zero policy giveaways in agent instructions.** Agent instructions in `agent/basic/` and `agent/advanced/` must contain routing guidance only — never copy SharePoint policy thresholds or the canary mailbox (`variance-desk@contoso.com`) into instructions.
 4. **Schema v2 only.** Emit schema v2 datasets matching `schema/v2/eval-document.schema.json` (`SingleTurnEvaluation` enforces `additionalProperties: false`; put join metadata in `items[].extensions["com.contoso.eval"]` and labels in `items[].tags`). Keep custom evaluators in `custom-evaluators/` and never hardcode tool names in `evals/`.
 5. **Honest capture provenance (`capture_mode`).** Tag real tenant runs `capture_mode = "live_a2a"` and offline/fixture replays `capture_mode = "synthetic_fixture"`. Never mislabel fixtures as live tenant captures.
-6. **Lightweight repo with one CI gate (D25 amended).** Allow only `.github/workflows/validate.yml` (`python scripts/validate_repo.py` and the `deep-dives/reviewer-app` build). Keep all other lightweight limits: no `tests/`, Dependabot, pre-commit hooks, linters, Makefiles, devcontainers, or Python packages (`src/`, `pyproject.toml`).
+6. **Lightweight repo with one CI gate (D25 amended).** Allow only `.github/workflows/validate.yml` (`python scripts/validate_repo.py`, `python samples/contoso/seed_contoso.py --verify`, stdlib `tests/` via `python -m unittest discover -s tests`, `python scripts/show_q12.py`, and the `deep-dives/reviewer-app` build). Keep all other lightweight limits: no heavy test frameworks, Dependabot, pre-commit hooks, linters, Makefiles, devcontainers, or Python packages (`src/`, `pyproject.toml`).
 7. **Non-destructive Fabric operations.** Follow [`microsoft/skills-for-fabric`](https://github.com/microsoft/skills-for-fabric) patterns. Never delete Fabric workspaces or empty preserved workspace items; pause idle capacities instead.
 8. **Synthetic public hygiene and plain-English docs.** Use Contoso (`@contoso.com`) only and refer to `"demo tenant"` / `"demo Azure subscription"`. Never commit real tenant/subscription/workspace GUIDs, real UPNs, secrets, customer answers, or env files. Use code formatting only for commands/filenames/identifiers you type, keep one idea per bullet, and put exact version strings only in `docs/tested-with.md`.
 

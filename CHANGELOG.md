@@ -3,6 +3,20 @@
 All notable changes to this repository are documented here.
 Prior milestones are preserved read-only at git tags [`v0.4-m7`](https://github.com/bgbailey/copilot_iq_eval/releases/tag/v0.4-m7) (six-stage Work IQ M6/M7 harness) and [`v0.3-cfeval`](https://github.com/bgbailey/copilot_iq_eval/releases/tag/v0.3-cfeval) (earlier M0–M5 Python `cfeval` package).
 
+## [Unreleased]
+
+### Added
+
+- **Permission-leak release veto & 4-decision gate:** explicit `critical_access_rules` in schema v2 item extensions (`scope_forbidden_values` in `evals/golden_questions.csv`), reusable scope-disclosure matching in `custom-evaluators/forbidden_terms/forbidden_terms.py` (including parenthetical currency like `($5.42M)`), independent `committed_utc` vs. `release_passed` tracking in `fabric/nb_load_results.Notebook`, and filter-proof run-level veto DAX measures in `EvalScorecard`.
+- **Zero-tenant Q12 replay (`scripts/show_q12.py`):** pure-stdlib offline command at the top of `README.md` showing EMEA Chat (`$3.78M: right. Policy: wrong.`) vs. Declarative Agent (`$3.78M: right. Policy: right. Fixture evidence only.`) with zero logins or credits.
+- **Executable offline contract regressions (`tests/test_eval_contract.py`):** stdlib `unittest` suite wired into `.github/workflows/validate.yml` (requiring nonzero tests).
+
+### Fixed
+
+- **Policy grading false pass (`"12 business days"` vs. `"2 business days"`):** upgraded `custom-evaluators/required_terms/required_terms.py` with boundary-aware matching and narrow `policy` checks (action, destination, strictly-greater threshold comparator, whole-quantity/word business-day deadline); removed unrequested `FIN-GOV-204` from Q11 required terms and regenerated all 8 v2 datasets.
+- **Route verification, Chat Q15 source audit, & 1-to-1 lift:** tightened `verify_chat_output_metadata` and `nb_load_results` route checks (`route_verified`), fixed Chat Q15 public-market citations failing source audit instead of passing, enforced SharePoint/Fabric authorized hosts, and added `compute_comparable_pairs` + safe `Agent Lift (pp)` suppression.
+- **Workstation preflight & docs:** hardened `scripts/preflight.ps1` against inherited shell agent IDs and unresolved placeholders; replaced recursive `fab cp -r` in `docs/reference.md` with per-file `fab cp`; aligned `quickstart/1-3`, `fabric/README.md`, `docs/tested-with.md`, and owner-roled `docs/release-checklist.md`.
+
 ## [v1.0.0] - 2026-12-08
 
 ### Added

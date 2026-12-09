@@ -21,12 +21,21 @@ Use this checklist when moving `copilot_iq_eval` from a personal repository to a
 - [ ] Name at least one backup maintainer alongside `@bgbailey` in `.github/CODEOWNERS` before org transfer.
 - [ ] Confirm issue templates (`.github/ISSUE_TEMPLATE/`) and PR template (`.github/pull_request_template.md`) point to the transferred repository URLs.
 
-## 4. First live capture and `v1.0.0` tag
+## 4. Live tenant verification and manual `v1.0.0` release handoff
 
-- [ ] Complete tenant-admin approval for the **Admin-approved WorkIQ Client App** per the Evaluations CLI admin instructions.
-- [ ] Execute one complete live run across both front doors (`chat` and `agent`), both test users (`full_access` and `emea`), and 3 repeats (`90` prompts per target; `180` total).
-- [ ] Scrub and commit the live capture tagged `capture_mode = "live_a2a"` alongside `runevals --version` output and updated `V1`/`V4` status in `docs/tested-with.md`.
-- [ ] Tag `v1.0.0` with release notes summarizing the core path, deep dives, and the `docs/tested-with.md` version table.
+Offline CI green proves code, schemas, evaluators, and fixture replays only; customer-release green requires manual verification by each named role below. Stop if authorization, budget, identity, or critical evidence is missing, or if any confirmed permission leak remains.
+
+| Owner role | Required manual verification | Exit evidence (sanitized only — never commit raw logs, tokens, real emails, or tenant/workspace/agent IDs) |
+|---|---|---|
+| **Tenant Admin** | Grant [WorkIQ Client App consent](https://github.com/microsoft/work-iq/blob/main/ADMIN-INSTRUCTIONS.md) in the demo tenant and confirm tenant web-grounding posture. | Consent confirmed; web-grounding posture (`disabled_verified` or `enabled_verified`) recorded. |
+| **Authorized Operator** | Approve prompt budget (**180 prompts** for full run: `15 questions × 2 users × 2 targets × 3 repeats`, budgeting the 1-prompt Q12 smoke and targeted reruns separately); confirm both non-admin Viewer identities (`tester.full`, `tester.emea`), RLS views, and deployed agent ID privately; run the Q12 smoke, then the full bundle via `notebooks/run_eval.ipynb` and publish explicitly to `eval_lh`. | Scrubbed per-target/role attestation (role alias, `capture_mode = "live_a2a"`, build/judge settings, matrix coverage, gate reason, observed `V1`/`V4` limits) committed to `docs/tested-with.md`. |
+| **Independent Reviewer** *(solution engineer, no author help)* | Follow both clean-checkout paths (`python scripts/show_q12.py` and `quickstart/1-setup.md`..`3-review-and-improve.md`), capture one real failed question, make **one** change, rerun the **same** question/user/target with the same data and graders, and record the outcome (even if still red). | Written clean-checkout review note and single-change before/after rerun outcome. |
+| **Maintainer** | Verify upstream `microsoft/skills-for-fabric` tested commit/date in `docs/tested-with.md`, review sanitized attestations, record the release decision, and (only when explicitly approved and separately authorized) tag `v1.0.0` manually. Keep any org open-source transfer and its approvals separate; never store release credentials in automation. | Reviewed release decision in `docs/tested-with.md` and manual git tag `v1.0.0`. |
+
+- [ ] **Tenant Admin:** Complete WorkIQ Client App admin consent and confirm tenant web-grounding status.
+- [ ] **Authorized Operator:** Approve the 180-prompt full budget (+ separate smoke/rerun budget), verify Q12 smoke routes/identities privately, execute one complete live run across both targets, both roles, and 3 repeats, and commit only scrubbed attestations updating `V1` and `V4` in `docs/tested-with.md`.
+- [ ] **Independent Reviewer:** Complete both clean-checkout paths without author help and verify one single-change before/after rerun on the same failed question, user, and target.
+- [ ] **Maintainer:** Confirm `microsoft/skills-for-fabric` tested version/commit/date, record the release decision, and manually tag `v1.0.0` (with zero release credentials in CI).
 
 ## 5. Enablement video outlines
 
