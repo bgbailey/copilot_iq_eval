@@ -9,6 +9,7 @@
 [CmdletBinding()]
 param(
     [switch]$CheckCloud,
+    [switch]$EnvOnly,
     [string]$ExpectedTenantId = "",
     [string]$ExpectedWorkspace = "",
     [string]$EnvDir = "env",
@@ -83,6 +84,7 @@ function Resolve-PythonBinary {
 
 # --- 1. Offline Tool, Schema & Hygiene Checks ---
 
+if (-not $EnvOnly) {
 # Node.js
 $nodeCmd = Get-Command node -ErrorAction SilentlyContinue
 if (-not $nodeCmd) {
@@ -180,6 +182,7 @@ if ((Test-Path -LiteralPath $goldenPath -PathType Leaf) -and $evalJsons.Count -g
 } else {
     Add-Check -Name "Local Eval Datasets" -Scope "offline" -Status "FAIL" -Detail "Missing evals/golden_questions.csv or evals/*.json"
 }
+} # end if (-not $EnvOnly)
 
 # Chat environment isolation check: inherited process env + all auto-loaded dotenv layers for Chat
 $envRoot = if ([System.IO.Path]::IsPathRooted($EnvDir)) { $EnvDir } else { Join-Path $RepoRoot $EnvDir }

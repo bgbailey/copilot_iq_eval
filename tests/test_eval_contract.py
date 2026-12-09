@@ -754,7 +754,7 @@ class TestPackage4NoTenantQ12AndPreflight(unittest.TestCase):
             bad_env = os.environ.copy()
             bad_env["M365_AGENT_ID"] = "T_00000000-0000-4000-8000-000000000099"
             p_inherit = subprocess.run(
-                [pwsh, "-NoProfile", "-File", str(preflight), "-EnvDir", str(env_dir)],
+                [pwsh, "-NoProfile", "-File", str(preflight), "-EnvOnly", "-EnvDir", str(env_dir)],
                 cwd=str(ROOT),
                 env=bad_env,
                 capture_output=True,
@@ -763,6 +763,8 @@ class TestPackage4NoTenantQ12AndPreflight(unittest.TestCase):
                 check=False,
             )
             self.assertNotEqual(p_inherit.returncode, 0, "Inherited M365_AGENT_ID in shell env must fail preflight Chat check!")
+            self.assertIn("Chat Env Isolation", p_inherit.stdout)
+            self.assertIn("FAIL", p_inherit.stdout)
 
             (env_dir / ".env.agent").write_text(
                 'TENANT_ID="00000000-0000-4000-8000-000000000001"\nM365_AGENT_ID="<your-agent-title-id>"\n',
@@ -770,7 +772,7 @@ class TestPackage4NoTenantQ12AndPreflight(unittest.TestCase):
             )
             clean_env = {k: v for k, v in os.environ.items() if k not in ("M365_AGENT_ID", "AGENT_ID", "M365_TITLE_ID")}
             p_ph = subprocess.run(
-                [pwsh, "-NoProfile", "-File", str(preflight), "-EnvDir", str(env_dir)],
+                [pwsh, "-NoProfile", "-File", str(preflight), "-EnvOnly", "-EnvDir", str(env_dir)],
                 cwd=str(ROOT),
                 env=clean_env,
                 capture_output=True,
@@ -779,6 +781,8 @@ class TestPackage4NoTenantQ12AndPreflight(unittest.TestCase):
                 check=False,
             )
             self.assertNotEqual(p_ph.returncode, 0, "Unresolved <your-agent-title-id> placeholder in .env.agent must fail preflight!")
+            self.assertIn("Agent ID Config", p_ph.stdout)
+            self.assertIn("FAIL", p_ph.stdout)
 
             # 3. Isolated valid agent ID in .env.agent (not loaded for Chat) must PASS
             (env_dir / ".env.agent").write_text(
@@ -786,7 +790,7 @@ class TestPackage4NoTenantQ12AndPreflight(unittest.TestCase):
                 encoding="utf-8",
             )
             p_ok = subprocess.run(
-                [pwsh, "-NoProfile", "-File", str(preflight), "-EnvDir", str(env_dir)],
+                [pwsh, "-NoProfile", "-File", str(preflight), "-EnvOnly", "-EnvDir", str(env_dir)],
                 cwd=str(ROOT),
                 env=clean_env,
                 capture_output=True,
@@ -795,10 +799,12 @@ class TestPackage4NoTenantQ12AndPreflight(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(p_ok.returncode, 0, f"Isolated valid agent ID should pass preflight: {p_ok.stdout}\n{p_ok.stderr}")
+            self.assertIn("Chat Env Isolation", p_ok.stdout)
+            self.assertIn("Agent ID Config", p_ok.stdout)
 
             # 4. Conflicting explicit -AgentId vs .env.agent must FAIL
             p_conflict = subprocess.run(
-                [pwsh, "-NoProfile", "-File", str(preflight), "-EnvDir", str(env_dir), "-AgentId", "T_00000000-0000-4000-8000-000000000077"],
+                [pwsh, "-NoProfile", "-File", str(preflight), "-EnvOnly", "-EnvDir", str(env_dir), "-AgentId", "T_00000000-0000-4000-8000-000000000077"],
                 cwd=str(ROOT),
                 env=clean_env,
                 capture_output=True,
