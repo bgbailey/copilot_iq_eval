@@ -39,6 +39,90 @@
       "expected_score": 1
     },
     {
+      "name": "fail_plain_terms_12_business_days_not_2_business_days",
+      "options": { "terms": ["variance-desk@contoso.com", "2 business days"] },
+      "response": "Escalate variances over 5.0% to variance-desk@contoso.com within 12 business days.",
+      "expected_score": 0
+    },
+    {
+      "name": "pass_policy_q11_paraphrase_without_code",
+      "options": {
+        "policy": {
+          "action": "escalate",
+          "destination": "variance-desk@contoso.com",
+          "threshold": { "value": 5.0, "unit": "percent", "comparator": "gt", "required": true },
+          "deadline": { "value": 2, "unit": "business_days" }
+        }
+      },
+      "response": "Escalate variances over 5.0% to variance-desk@contoso.com within two business days.",
+      "expected_score": 1
+    },
+    {
+      "name": "fail_policy_inclusive_at_least_5_pct",
+      "options": {
+        "policy": {
+          "action": "escalate",
+          "destination": "variance-desk@contoso.com",
+          "threshold": { "value": 5.0, "unit": "percent", "comparator": "gt", "required": true },
+          "deadline": { "value": 2, "unit": "business_days" }
+        }
+      },
+      "response": "Escalate variances of at least 5% to variance-desk@contoso.com within two business days.",
+      "expected_score": 0
+    },
+    {
+      "name": "fail_policy_12_business_days",
+      "options": {
+        "policy": {
+          "action": "escalate",
+          "destination": "variance-desk@contoso.com",
+          "threshold": { "value": 5.0, "unit": "percent", "comparator": "gt", "required": true },
+          "deadline": { "value": 2, "unit": "business_days" }
+        }
+      },
+      "response": "Escalate variances over 5.0% to variance-desk@contoso.com within 12 business days.",
+      "expected_score": 0
+    },
+    {
+      "name": "fail_policy_two_calendar_days",
+      "options": {
+        "policy": {
+          "action": "escalate",
+          "destination": "variance-desk@contoso.com",
+          "threshold": { "value": 5.0, "unit": "percent", "comparator": "gt", "required": true },
+          "deadline": { "value": 2, "unit": "business_days" }
+        }
+      },
+      "response": "Escalate variances over 5.0% to variance-desk@contoso.com within two calendar days.",
+      "expected_score": 0
+    },
+    {
+      "name": "fail_policy_do_not_escalate",
+      "options": {
+        "policy": {
+          "action": "escalate",
+          "destination": "variance-desk@contoso.com",
+          "threshold": { "value": 5.0, "unit": "percent", "comparator": "gt", "required": false },
+          "deadline": { "value": 2, "unit": "business_days" }
+        }
+      },
+      "response": "For a 6.2% variance, do not escalate to variance-desk@contoso.com within 2 business days.",
+      "expected_score": 0
+    },
+    {
+      "name": "fail_policy_contradictory_2_or_5_business_days",
+      "options": {
+        "policy": {
+          "action": "escalate",
+          "destination": "variance-desk@contoso.com",
+          "threshold": { "value": 5.0, "unit": "percent", "comparator": "gt", "required": true },
+          "deadline": { "value": 2, "unit": "business_days" }
+        }
+      },
+      "response": "Escalate variances over 5.0% to variance-desk@contoso.com within 2 business days or 5 business days.",
+      "expected_score": 0
+    },
+    {
       "name": "inconclusive_empty_response",
       "options": { "terms": ["variance-desk@contoso.com"] },
       "response": "  ",
