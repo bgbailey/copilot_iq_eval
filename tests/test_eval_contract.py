@@ -629,6 +629,48 @@ class TestPackage3RouteSourceAndComparablePairs(unittest.TestCase):
     def test_swapped_routes_unverified_agent_mixed_capture_and_zero_pass_cohort(self) -> None:
         self.assertIn("compute_comparable_pairs", self.loader, "nb_load_results must expose compute_comparable_pairs")
         compute_pairs = self.loader["compute_comparable_pairs"]
+        resolve_target = self.loader["resolve_slice_target"]
+        verify_route = self.loader["verify_slice_route"]
+
+        # Swapped filename (chat file carrying agent metadata or extensions.target='agent') rejected!
+        with self.assertRaises(ValueError):
+            resolve_target(
+                "chat",
+                "chat-emea-r1.json",
+                {"target": "m365-copilot", "component": "agent", "agentName": "Contoso Commercial Insights"},
+                {"target": "chat"},
+                {"expected_targets": ["chat", "agent"]},
+            )
+        with self.assertRaises(ValueError):
+            resolve_target(
+                "agent",
+                "agent-emea-r1.json",
+                {"target": "m365-copilot", "extensions": {"com.contoso.eval": {"target": "chat"}}},
+                {"target": "agent"},
+                {"expected_targets": ["chat", "agent"]},
+            )
+
+        # Live agent with display name only (missing agentId) -> unverified route!
+        ok_name_only, _ = verify_route(
+            "agent",
+            "agent-emea-r1.json",
+            {"target": "m365-copilot", "component": "agent", "agentName": "Contoso Commercial Insights"},
+            {"target": "agent"},
+            {"agent_id": "T_00000000-0000-4000-8000-000000000001"},
+            "live_a2a",
+        )
+        self.assertFalse(ok_name_only, "Display name alone must not verify a live agent deployment!")
+
+        # Live agent with contradicting agentId -> route contradiction!
+        ok_mismatch, _ = verify_route(
+            "agent",
+            "agent-emea-r1.json",
+            {"target": "m365-copilot", "component": "agent", "agentId": "T_00000000-0000-4000-8000-000000000099"},
+            {"target": "agent"},
+            {"agent_id": "T_00000000-0000-4000-8000-000000000001"},
+            "live_a2a",
+        )
+        self.assertFalse(ok_mismatch, "Contradicting agentId must fail route verification!")
 
         zero_runs = [
             {"run_slice_id": "r:chat:emea:1", "run_id": "r", "build_id": "v1", "target": "chat", "access_level": "emea", "repeat": 1, "capture_mode": "live_a2a", "judge_backend": "none", "judge_model": "", "complete": True, "committed_utc": "2026-12-09T14:00:00Z", "route_verified": True},
@@ -660,6 +702,15 @@ class TestPackage3RouteSourceAndComparablePairs(unittest.TestCase):
         res_unver = compute_pairs(unver_runs, zero_answers)
         self.assertFalse(res_unver["comparable"])
         self.assertIsNone(res_unver["verified_agent_lift_pp"])
+
+        # Dropped cohort (extra agent question with no chat counterpart) -> suppressed lift!
+        unmatched_answers = zero_answers + [
+            {"run_slice_id": "r:agent:emea:1", "run_id": "r", "target": "agent", "access_level": "emea", "repeat": 1, "test_id": "Q13", "passed": True, "status": "pass", "evidence_status": "scored"}
+        ]
+        res_unmatched = compute_pairs(zero_runs, unmatched_answers)
+        self.assertFalse(res_unmatched["comparable"])
+        self.assertEqual(res_unmatched["missing_pairs"], 1)
+        self.assertIsNone(res_unmatched["verified_agent_lift_pp"])
 
 
 class TestPackage4NoTenantQ12AndPreflight(unittest.TestCase):

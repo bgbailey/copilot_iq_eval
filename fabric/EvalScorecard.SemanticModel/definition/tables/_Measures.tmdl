@@ -92,36 +92,63 @@ table _Measures
 		formatString: 0.0%
 		displayFolder: Answer Quality
 
-	/// Answer pass rate for the Microsoft 365 Copilot Chat front door.
+	/// Answer pass rate for the Microsoft 365 Copilot Chat front door (verified routes only).
 	measure 'Chat Pass Rate' =
 			CALCULATE (
 			    [Answer Pass Rate],
-			    'answers'[target] = "chat"
+			    'answers'[target] = "chat",
+			    'runs'[route_verified] = TRUE ()
 			)
 		formatString: 0.0%
 		displayFolder: Front Doors
 
-	/// Answer pass rate for the Declarative Agent front door.
+	/// Answer pass rate for the Declarative Agent front door (verified routes only).
 	measure 'Agent Pass Rate' =
 			CALCULATE (
 			    [Answer Pass Rate],
-			    'answers'[target] = "agent"
+			    'answers'[target] = "agent",
+			    'runs'[route_verified] = TRUE ()
 			)
 		formatString: 0.0%
 		displayFolder: Front Doors
 
-	/// Agent lift over M365 Copilot Chat in percentage points; blank when either front door is missing.
+	/// Verified 1-to-1 Agent lift over Chat (pp); blank when sides are missing, unverified, unmatched, or mixed across capture/build/judge settings.
 	measure 'Agent Lift (pp)' =
+			VAR _modes = CALCULATE ( DISTINCTCOUNT ( 'runs'[capture_mode] ), KEEPFILTERS ( NOT ISBLANK ( 'runs'[committed_utc] ) ) )
+			VAR _builds = CALCULATE ( DISTINCTCOUNT ( 'runs'[build_id] ), KEEPFILTERS ( NOT ISBLANK ( 'runs'[committed_utc] ) ) )
+			VAR _judges = CALCULATE ( DISTINCTCOUNT ( 'runs'[judge_backend] ), KEEPFILTERS ( NOT ISBLANK ( 'runs'[committed_utc] ) ) )
+			VAR _unverified = CALCULATE ( COUNTROWS ( 'runs' ), 'runs'[route_verified] = FALSE (), KEEPFILTERS ( NOT ISBLANK ( 'runs'[committed_utc] ) ) )
+			VAR _chat_n = CALCULATE ( [Total Answers], 'answers'[target] = "chat", 'runs'[route_verified] = TRUE () )
+			VAR _agent_n = CALCULATE ( [Total Answers], 'answers'[target] = "agent", 'runs'[route_verified] = TRUE () )
 			VAR _chat = [Chat Pass Rate]
 			VAR _agent = [Agent Pass Rate]
 			RETURN
 			    IF (
-			        ISBLANK ( _chat ) || ISBLANK ( _agent ),
+			        _modes <> 1 || _builds <> 1 || _judges <> 1 || _unverified > 0 || _chat_n = 0 || _chat_n <> _agent_n || ISBLANK ( _chat ) || ISBLANK ( _agent ),
 			        BLANK (),
 			        ( _agent - _chat ) * 100
 			    )
 		formatString: +0.0;-0.0;0.0
 		displayFolder: Front Doors
+
+	/// Committed answers where source audit applies (excludes not_applicable).
+	measure 'Source Audit Applicable' =
+			CALCULATE (
+			    COUNTROWS ( 'answers' ),
+			    'answers'[source_audit_status] <> "not_applicable",
+			    'answers'[evidence_status] <> "unscored",
+			    KEEPFILTERS ( NOT ISBLANK ( 'runs'[committed_utc] ) )
+			)
+		formatString: #,##0
+		displayFolder: Source Audit
+
+	/// Share of applicable answers that had observable source evidence (shown beside Source Audit Pass Rate).
+	measure 'Source Audit Coverage' =
+			VAR _app = [Source Audit Applicable]
+			RETURN
+			    IF ( _app = 0, BLANK (), DIVIDE ( COALESCE ( [Source Audit Observed], 0 ), _app, 0 ) )
+		formatString: 0.0%
+		displayFolder: Source Audit
 
 	/// Committed answers whose deterministic source audit passed.
 	measure 'Source Audit Passed' =

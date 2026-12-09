@@ -111,6 +111,11 @@ table runs
 		summarizeBy: none
 		sourceColumn: complete
 
+	column route_verified
+		dataType: boolean
+		summarizeBy: none
+		sourceColumn: route_verified
+
 	column gate_pass_rate
 		dataType: double
 		formatString: 0.0%
