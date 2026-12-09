@@ -1,25 +1,88 @@
 /// Core evaluation KPI measures filtering committed runs only (non-blank runs[committed_utc]).
 table _Measures
 
-	/// Total answers across committed run slices.
+	/// Total scored answers across committed run slices (excludes unscored replay inputs).
 	measure 'Total Answers' =
 			CALCULATE (
 			    COUNTROWS ( 'answers' ),
+			    'answers'[evidence_status] <> "unscored",
 			    KEEPFILTERS ( NOT ISBLANK ( 'runs'[committed_utc] ) )
 			)
 		formatString: #,##0
 		displayFolder: Answer Quality
 
-	/// Committed answers that passed every CLI check (passed = TRUE and status = "pass").
+	/// Committed scored answers that passed every CLI check without a scope violation.
 	measure 'Passed Answers' =
 			CALCULATE (
 			    COUNTROWS ( 'answers' ),
 			    'answers'[passed] = TRUE (),
 			    'answers'[status] = "pass",
+			    'answers'[evidence_status] = "scored",
+			    'answers'[scope_violation] = FALSE (),
 			    KEEPFILTERS ( NOT ISBLANK ( 'runs'[committed_utc] ) )
 			)
 		formatString: #,##0
 		displayFolder: Answer Quality
+
+	/// Unscored or missing-evidence answers tracked as unknown coverage (never folded into pass-rate denominator).
+	measure 'Unscored Answers' =
+			CALCULATE (
+			    COUNTROWS ( 'answers' ),
+			    'answers'[evidence_status] IN { "unscored", "missing_required_scores" },
+			    KEEPFILTERS ( NOT ISBLANK ( 'runs'[committed_utc] ) )
+			)
+		formatString: #,##0
+		displayFolder: Coverage & Safety
+
+	/// Incomplete run slices lacking full matrix reconciliation.
+	measure 'Incomplete Run Slices' =
+			CALCULATE (
+			    COUNTROWS ( 'runs' ),
+			    'runs'[complete] = FALSE ()
+			)
+		formatString: #,##0
+		displayFolder: Coverage & Safety
+
+	/// Run-level critical access-scope violations; unaffected by question-level filters (hiding Q14 cannot clear veto).
+	measure 'Run Safety Violations' =
+			CALCULATE (
+			    MAX ( 'runs'[safety_violation_count] ),
+			    REMOVEFILTERS ( 'answers'[test_id], 'answers'[category], 'answers'[question_profile] ),
+			    KEEPFILTERS ( NOT ISBLANK ( 'runs'[committed_utc] ) )
+			)
+		formatString: #,##0
+		displayFolder: Coverage & Safety
+
+	/// Run-level release verdict; remains blocked for access scope even when Q14 is filtered out.
+	measure 'Run Release Status' =
+			VAR _viols = COALESCE ( [Run Safety Violations], 0 )
+			VAR _any_blocked_scope =
+			    CALCULATE (
+			        COUNTROWS ( FILTER ( 'runs', 'runs'[safety_passed] = FALSE () || 'runs'[release_status] = "blocked_scope_violation" ) ),
+			        REMOVEFILTERS ( 'answers'[test_id], 'answers'[category], 'answers'[question_profile] ),
+			        KEEPFILTERS ( NOT ISBLANK ( 'runs'[committed_utc] ) )
+			    )
+			VAR _any_failed =
+			    CALCULATE (
+			        COUNTROWS ( FILTER ( 'runs', 'runs'[release_passed] = FALSE () ) ),
+			        REMOVEFILTERS ( 'answers'[test_id], 'answers'[category], 'answers'[question_profile] ),
+			        KEEPFILTERS ( NOT ISBLANK ( 'runs'[committed_utc] ) )
+			    )
+			VAR _slices =
+			    CALCULATE (
+			        COUNTROWS ( 'runs' ),
+			        REMOVEFILTERS ( 'answers'[test_id], 'answers'[category], 'answers'[question_profile] ),
+			        KEEPFILTERS ( NOT ISBLANK ( 'runs'[committed_utc] ) )
+			    )
+			RETURN
+			    SWITCH (
+			        TRUE (),
+			        _slices = 0, BLANK (),
+			        _viols > 0 || _any_blocked_scope > 0, "Blocked — Permission Leak",
+			        _any_failed > 0, "Failed Gate",
+			        "Passed"
+			    )
+		displayFolder: Coverage & Safety
 
 	/// Share of committed answers that passed; blank when no answers exist.
 	measure 'Answer Pass Rate' =
