@@ -780,6 +780,34 @@ class TestPackage4NoTenantQ12AndPreflight(unittest.TestCase):
             )
             self.assertNotEqual(p_ph.returncode, 0, "Unresolved <your-agent-title-id> placeholder in .env.agent must fail preflight!")
 
+            # 3. Isolated valid agent ID in .env.agent (not loaded for Chat) must PASS
+            (env_dir / ".env.agent").write_text(
+                'TENANT_ID="00000000-0000-4000-8000-000000000001"\nM365_AGENT_ID="T_00000000-0000-4000-8000-000000000099"\n',
+                encoding="utf-8",
+            )
+            p_ok = subprocess.run(
+                [pwsh, "-NoProfile", "-File", str(preflight), "-EnvDir", str(env_dir)],
+                cwd=str(ROOT),
+                env=clean_env,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                check=False,
+            )
+            self.assertEqual(p_ok.returncode, 0, f"Isolated valid agent ID should pass preflight: {p_ok.stdout}\n{p_ok.stderr}")
+
+            # 4. Conflicting explicit -AgentId vs .env.agent must FAIL
+            p_conflict = subprocess.run(
+                [pwsh, "-NoProfile", "-File", str(preflight), "-EnvDir", str(env_dir), "-AgentId", "T_00000000-0000-4000-8000-000000000077"],
+                cwd=str(ROOT),
+                env=clean_env,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                check=False,
+            )
+            self.assertNotEqual(p_conflict.returncode, 0, "Conflicting -AgentId vs .env.agent must fail preflight!")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -29,23 +29,29 @@ Running the same questions through both front doors separates two different ques
 - **Copilot Chat** shows how ready your semantic model, row-level security, and SharePoint library are today without any custom agent.
 - **Declarative agent** shows what your agent instructions and scoping add on top.
 
-## 3. Run one slice directly with `runevals` (smoke test)
+## 3. Prove the route before spending more (1-prompt Q12 smoke test)
 
-Use `env/.env.agent` for agent runs and `env/.env.chat` (containing `TENANT_ID` only, with no agent ID variables) for Copilot Chat runs:
+Before running the 15-question suite, confirm both test identities and both routes with **one code-only Q12 prompt** (one repeat per selected role and target — disabling default model judges via `evaluators_mode: "replace"`):
 
 ```powershell
-# Declarative agent — EMEA test user (keep "<your-agent-id>" quoted in PowerShell)
-runevals --env agent --m365-agent-id "<your-agent-id>" --account tester.emea@contoso.com --judge-backend azure --prompts-file evals/prompts.emea.agent.json --output .evals/run-001/agent-emea-r1.json --concurrency 1
+# Verify Chat env isolation & isolated agent ID first (fails on inherited shell M365_AGENT_ID or placeholders)
+pwsh -File scripts/preflight.ps1
 
-# Copilot Chat — EMEA test user (ensure NO dotenv file in the repo root or env/ defines M365_AGENT_ID, AGENT_ID, or M365_TITLE_ID)
-runevals --env chat --account tester.emea@contoso.com --judge-backend azure --prompts-file evals/prompts.emea.chat.json --output .evals/run-001/chat-emea-r1.json --concurrency 1
+# Extract a 1-item code-only Q12 smoke file for each target/role (zero LLM judge calls)
+python -c "import json, pathlib; [pathlib.Path(f'.evals/smoke-q12-{r}-{t}.json').write_text(json.dumps({**d, 'default_evaluators': {}, 'items': [i for i in d['items'] if i['extensions']['com.contoso.eval']['test_id'] == 'Q12']}, indent=2)) for r in ('emea','full_access') for t in ('chat','agent') for d in [json.loads(pathlib.Path(f'evals/prompts.{r}.{t}.json').read_text(encoding='utf-8'))]]"
+
+# Smoke-test Copilot Chat (ensure no shell var or auto-loaded dotenv layer defines M365_AGENT_ID, AGENT_ID, or M365_TITLE_ID)
+runevals --env chat --target m365-copilot --account tester.emea@contoso.com --prompts-file .evals/smoke-q12-emea-chat.json --output .evals/smoke-chat-emea.json --concurrency 1
+
+# Smoke-test Declarative Agent (keep "<your-agent-id>" quoted in PowerShell)
+runevals --env agent --m365-agent-id "<your-agent-id>" --account tester.emea@contoso.com --prompts-file .evals/smoke-q12-emea-agent.json --output .evals/smoke-agent-emea.json --concurrency 1
 ```
 
-> **Warning — Copilot Chat dotenv isolation:** `runevals` auto-loads `.env.local.user` and `.env` (plus `env/.env.local*`) even under `--env chat`. Before running Chat directly from the CLI, verify that **no** dotenv file in the repo root or `env/` defines `M365_AGENT_ID`, `AGENT_ID`, or `M365_TITLE_ID` — otherwise Copilot Chat runs can silently target an agent instead of standalone Chat. Running from [`notebooks/run_eval.ipynb`](../notebooks/run_eval.ipynb) checks all dotenv layers upfront and fails fast on leakage.
+Repeat the 1-prompt Q12 smoke for `tester.full@contoso.com` (`smoke-q12-full_access-chat.json` and `smoke-q12-full_access-agent.json`). Inspect the returned `metadata` before expanding:
+- Chat slices must have `metadata.target = "m365-copilot"` and **no** `agentId`, `agentName`, or `component`.
+- Agent slices must return the expected deployed `agentId` and `component = "agent"`.
 
-Repeat with `tester.full@contoso.com` and the `full_access` datasets (`evals/prompts.full_access.agent.json` and `evals/prompts.full_access.chat.json`), saving to `agent-full_access-r1.json` and `chat-full_access-r1.json`.
-
-> **Publishing note:** Single ad-hoc `runevals` CLI commands write only individual slice JSON files without `run_manifest.json` or `gate.json`, which `nb_load_results` / `pl_load_results` load as incomplete (uncommitted). To produce the complete publishable bundle (`<target>-<access>-r<k>.json` + `run_manifest.json` + `gate.json`), run [`notebooks/run_eval.ipynb`](../notebooks/run_eval.ipynb) in Step 5 below.
+> **Publishing note:** Ad-hoc CLI runs write single JSON files without `run_manifest.json` or `gate.json` and are **not publishable** to `eval_lh`. Once the Q12 smoke confirms both identities and routes, use [`notebooks/run_eval.ipynb`](../notebooks/run_eval.ipynb) in Step 5 below to build the complete publishable bundle (`<target>-<access>-r<k>.json`, `run_manifest.json`, and `gate.json`) and make Fabric publication an explicit operator choice (`PUBLISH_TO_FABRIC = True`).
 
 ## 4. Choose between two judge settings
 

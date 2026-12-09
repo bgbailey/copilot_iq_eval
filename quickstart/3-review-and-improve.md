@@ -51,11 +51,11 @@ Changing several layers at once hides which fix helped and which one introduced 
 | **Tune Prep data for AI** | **Contoso Sales** semantic model (AI schema, synonyms, custom instructions, verified answers) | Confused measures (Net vs. Gross revenue) or missed KPIs in both Chat and the agent |
 | **Refine agent routing** | `agent/basic/` instructions (routing only — never paste policy answers into instructions) | Missing SharePoint lookups, missing citations, or weak refusal wording in the agent |
 
-Commit your change, keep the golden datasets unchanged, rerun under a new run ID (for example `run-002`), and reload into `eval_lh`. Compare `run-001` vs. `run-002` side by side in `EvalScorecard` to confirm the fix improved failing questions without regressing passing ones.
+Commit your change, keep the golden datasets and graders unchanged, rerun the **same** failed question, run-as user, and target under a new run ID (for example `run-002`), and reload into `eval_lh`. Compare `run-001` vs. `run-002` side by side in `EvalScorecard` to confirm the single change improved the target without regressing passing questions or introducing a permission leak.
 
 ## 4. Go deeper when you need it
 
-When you are ready to move past the 15-minute walkthrough, explore the optional modules in [Deep dives](../deep-dives/README.md):
+When you are ready to move past the core walkthrough, explore the optional modules in [Deep dives](../deep-dives/README.md):
 
 - **Trace the answer:** correlate Copilot turns with Fabric `SemanticModelLogs` DAX queries under each test user's identity.
 - **Statistics:** repeat-run reliability (`pass^k`), Wilson confidence intervals, and paired McNemar significance testing.

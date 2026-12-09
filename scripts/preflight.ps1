@@ -11,7 +11,8 @@ param(
     [switch]$CheckCloud,
     [string]$ExpectedTenantId = "",
     [string]$ExpectedWorkspace = "",
-    [string]$EnvDir = "env"
+    [string]$EnvDir = "env",
+    [string]$AgentId = ""
 )
 
 Set-StrictMode -Version Latest
@@ -180,8 +181,10 @@ if ((Test-Path -LiteralPath $goldenPath -PathType Leaf) -and $evalJsons.Count -g
     Add-Check -Name "Local Eval Datasets" -Scope "offline" -Status "FAIL" -Detail "Missing evals/golden_questions.csv or evals/*.json"
 }
 
-# Chat dotenv isolation check across all auto-loaded dotenv layers (fail fast; never prints secret values)
-$envRoot = Join-Path $RepoRoot $EnvDir
+# Chat environment isolation check: inherited process env + all auto-loaded dotenv layers for Chat
+$envRoot = if ([System.IO.Path]::IsPathRooted($EnvDir)) { $EnvDir } else { Join-Path $RepoRoot $EnvDir }
+$agentKeys = @("M365_AGENT_ID", "AGENT_ID", "M365_TITLE_ID")
+
 $chatDotEnvFiles = @(
     @{ Label = "$EnvDir/.env.chat"; Path = (Join-Path $envRoot ".env.chat") },
     @{ Label = "$EnvDir/.env.chat.user"; Path = (Join-Path $envRoot ".env.chat.user") },
@@ -192,18 +195,61 @@ $chatDotEnvFiles = @(
     @{ Label = ".env.local.user"; Path = (Join-Path $RepoRoot ".env.local.user") }
 )
 $chatLeakKeys = [System.Collections.Generic.List[string]]::new()
+foreach ($k in $agentKeys) {
+    $envVal = [Environment]::GetEnvironmentVariable($k)
+    if (-not [string]::IsNullOrWhiteSpace($envVal)) {
+        $chatLeakKeys.Add("process-env:$k")
+    }
+}
 foreach ($entry in $chatDotEnvFiles) {
     $vars = Read-DotEnvKeys -FilePath $entry.Path
-    foreach ($k in @("M365_AGENT_ID", "AGENT_ID", "M365_TITLE_ID")) {
+    foreach ($k in $agentKeys) {
         if ($vars.ContainsKey($k) -and -not [string]::IsNullOrWhiteSpace($vars[$k])) {
             $chatLeakKeys.Add("$($entry.Label):$k")
         }
     }
 }
 if ($chatLeakKeys.Count -gt 0) {
-    Add-Check -Name "Chat Env Isolation" -Scope "offline" -Status "FAIL" -Detail "Remove agent ID keys (M365_AGENT_ID/AGENT_ID/M365_TITLE_ID) from auto-loaded dotenv layers before any chat run: $($chatLeakKeys -join ', ')"
+    Add-Check -Name "Chat Env Isolation" -Scope "offline" -Status "FAIL" -Detail "Remove agent ID keys (M365_AGENT_ID/AGENT_ID/M365_TITLE_ID) from the shell environment and all auto-loaded Chat dotenv layers: $($chatLeakKeys -join ', ')"
 } else {
-    Add-Check -Name "Chat Env Isolation" -Scope "offline" -Status "PASS" -Detail "No M365_AGENT_ID/AGENT_ID/M365_TITLE_ID in $EnvDir/.env.{chat,local}{,.user} or root .env{,.local,.local.user}"
+    Add-Check -Name "Chat Env Isolation" -Scope "offline" -Status "PASS" -Detail "No inherited or auto-loaded M365_AGENT_ID/AGENT_ID/M365_TITLE_ID for Chat (agent-only .env.agent stays isolated)"
+}
+
+# Agent ID resolution check (isolated agent-only env or explicit -AgentId): resolve BEFORE checking blanks/placeholders and reject conflicts
+$agentEnvFiles = @(
+    (Join-Path $envRoot ".env.agent"),
+    (Join-Path $envRoot ".env.agent.user")
+)
+$hasAgentEnvFile = @($agentEnvFiles | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf }).Count -gt 0
+$explicitAgentId = ($AgentId ?? "").Trim()
+if ($hasAgentEnvFile -or $explicitAgentId) {
+    $resolvedIds = [System.Collections.Generic.List[string]]::new()
+    foreach ($af in $agentEnvFiles) {
+        $aVars = Read-DotEnvKeys -FilePath $af
+        foreach ($k in $agentKeys) {
+            if ($aVars.ContainsKey($k) -and -not [string]::IsNullOrWhiteSpace($aVars[$k])) {
+                $v = $aVars[$k].Trim()
+                if (-not $resolvedIds.Contains($v)) { $resolvedIds.Add($v) }
+            }
+        }
+    }
+    if ($explicitAgentId -and (-not $resolvedIds.Contains($explicitAgentId))) {
+        $resolvedIds.Add($explicitAgentId)
+    }
+    if ($resolvedIds.Count -eq 0) {
+        Add-Check -Name "Agent ID Config" -Scope "offline" -Status "FAIL" -Detail "Agent env file exists in $EnvDir but defines no M365_AGENT_ID (and -AgentId was empty)"
+    } elseif ($resolvedIds.Count -gt 1) {
+        Add-Check -Name "Agent ID Config" -Scope "offline" -Status "FAIL" -Detail "Conflicting agent IDs found across -AgentId and $EnvDir/.env.agent{,.user}; resolve to one deployed ID"
+    } else {
+        $effectiveId = $resolvedIds[0]
+        if ($effectiveId -match '<|>' -or $effectiveId -match 'your-agent|placeholder') {
+            Add-Check -Name "Agent ID Config" -Scope "offline" -Status "FAIL" -Detail "Unresolved placeholder agent ID in $EnvDir/.env.agent or -AgentId; set your deployed agent ID"
+        } else {
+            Add-Check -Name "Agent ID Config" -Scope "offline" -Status "PASS" -Detail "Resolved non-placeholder deployed agent ID from isolated agent config"
+        }
+    }
+} else {
+    Add-Check -Name "Agent ID Config" -Scope "offline" -Status "SKIP" -Detail "No $EnvDir/.env.agent or -AgentId provided (create from env/.env.agent.example before agent runs)" -Required $false
 }
 
 # --- 2. Optional Read-Only Cloud Checks (-CheckCloud) ---
