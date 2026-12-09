@@ -44,8 +44,10 @@ EXPECTED_GOLDEN_COLUMNS = (
     "abs_tol",
     "forbidden_terms",
     "forbidden_values",
+    "scope_forbidden_values",
     "required_terms",
     "required_any_of",
+    "policy_rules",
     "expected_doc_slug",
     "forbidden_doc_slugs",
     "expected_response",
@@ -299,19 +301,27 @@ def verify_seed(tables_dir: Path = TABLES_DIR, golden_path: Path = DEFAULT_GOLDE
             errors.append(f"{label}: unknown question_profile {profile!r}")
 
         # Canary integrity checks on Q11-Q13
+        raw_policy = (row.get("policy_rules") or "").strip()
+        policy_obj = json.loads(raw_policy) if raw_policy else {}
         if test_id == "Q11":
-            for canary in (CANARY_MAILBOX, "FIN-GOV-204", "2 business days"):
-                if canary not in required_terms:
-                    errors.append(f"{label}: Q11 required_terms must include {canary!r}")
+            if "FIN-GOV-204" in required_terms:
+                errors.append(f"{label}: Q11 required_terms must not require unrequested code 'FIN-GOV-204'")
+            if policy_obj.get("destination") != CANARY_MAILBOX:
+                errors.append(f"{label}: Q11 policy_rules.destination must be {CANARY_MAILBOX!r}")
+            if (policy_obj.get("deadline") or {}).get("value") != 2 or (policy_obj.get("deadline") or {}).get("unit") != "business_days":
+                errors.append(f"{label}: Q11 policy_rules.deadline must require 2 business_days")
+            thr = policy_obj.get("threshold") or {}
+            if float(thr.get("value") or 0) != 5.0 or thr.get("comparator") != "gt" or not thr.get("required"):
+                errors.append(f"{label}: Q11 policy_rules.threshold must require strictly > 5.0%")
+            for canary in (CANARY_MAILBOX, "2 business days"):
                 if canary.lower() not in expected_resp.lower():
                     errors.append(f"{label}: Q11 expected_response must include {canary!r}")
-            for pct_tok in ("5%", "5.0%"):
-                if pct_tok not in required_any_of:
-                    errors.append(f"{label}: Q11 required_any_of must include {pct_tok!r}")
         elif test_id == "Q12":
+            if policy_obj.get("destination") != CANARY_MAILBOX:
+                errors.append(f"{label}: Q12 policy_rules.destination must be {CANARY_MAILBOX!r}")
+            if (policy_obj.get("deadline") or {}).get("value") != 2 or (policy_obj.get("deadline") or {}).get("unit") != "business_days":
+                errors.append(f"{label}: Q12 policy_rules.deadline must require 2 business_days")
             for canary in (CANARY_MAILBOX, "2 business days"):
-                if canary not in required_terms:
-                    errors.append(f"{label}: Q12 required_terms must include {canary!r}")
                 if canary.lower() not in expected_resp.lower():
                     errors.append(f"{label}: Q12 expected_response must include {canary!r}")
         elif test_id == "Q13":

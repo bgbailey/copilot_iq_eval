@@ -80,6 +80,16 @@ table answers
 		summarizeBy: none
 		sourceColumn: passed
 
+	column evidence_status
+		dataType: string
+		summarizeBy: none
+		sourceColumn: evidence_status
+
+	column scope_violation
+		dataType: boolean
+		summarizeBy: none
+		sourceColumn: scope_violation
+
 	column error
 		dataType: string
 		summarizeBy: none

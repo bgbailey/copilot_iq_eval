@@ -92,6 +92,34 @@
               },
               "queryRef": "_Measures.Failed Checks",
               "nativeQueryRef": "Failed Checks"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "_Measures"
+                    }
+                  },
+                  "Property": "Source Audit Coverage"
+                }
+              },
+              "queryRef": "_Measures.Source Audit Coverage",
+              "nativeQueryRef": "Source Audit Coverage"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "_Measures"
+                    }
+                  },
+                  "Property": "Run Release Status"
+                }
+              },
+              "queryRef": "_Measures.Run Release Status",
+              "nativeQueryRef": "Run Release Status"
             }
           ]
         }

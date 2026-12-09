@@ -111,6 +111,11 @@ table runs
 		summarizeBy: none
 		sourceColumn: complete
 
+	column route_verified
+		dataType: boolean
+		summarizeBy: none
+		sourceColumn: route_verified
+
 	column gate_pass_rate
 		dataType: double
 		formatString: 0.0%
@@ -127,6 +132,32 @@ table runs
 		dataType: boolean
 		summarizeBy: none
 		sourceColumn: gate_passed
+
+	column safety_passed
+		dataType: boolean
+		summarizeBy: none
+		sourceColumn: safety_passed
+
+	column release_passed
+		dataType: boolean
+		summarizeBy: none
+		sourceColumn: release_passed
+
+	column release_status
+		dataType: string
+		summarizeBy: none
+		sourceColumn: release_status
+
+	column release_reason
+		dataType: string
+		summarizeBy: none
+		sourceColumn: release_reason
+
+	column safety_violation_count
+		dataType: int64
+		formatString: #,##0
+		summarizeBy: none
+		sourceColumn: safety_violation_count
 
 	column committed_utc
 		dataType: dateTime

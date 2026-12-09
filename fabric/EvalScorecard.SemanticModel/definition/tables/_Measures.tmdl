@@ -1,25 +1,88 @@
 /// Core evaluation KPI measures filtering committed runs only (non-blank runs[committed_utc]).
 table _Measures
 
-	/// Total answers across committed run slices.
+	/// Total scored answers across committed run slices (excludes unscored replay inputs).
 	measure 'Total Answers' =
 			CALCULATE (
 			    COUNTROWS ( 'answers' ),
+			    'answers'[evidence_status] <> "unscored",
 			    KEEPFILTERS ( NOT ISBLANK ( 'runs'[committed_utc] ) )
 			)
 		formatString: #,##0
 		displayFolder: Answer Quality
 
-	/// Committed answers that passed every CLI check (passed = TRUE and status = "pass").
+	/// Committed scored answers that passed every CLI check without a scope violation.
 	measure 'Passed Answers' =
 			CALCULATE (
 			    COUNTROWS ( 'answers' ),
 			    'answers'[passed] = TRUE (),
 			    'answers'[status] = "pass",
+			    'answers'[evidence_status] = "scored",
+			    'answers'[scope_violation] = FALSE (),
 			    KEEPFILTERS ( NOT ISBLANK ( 'runs'[committed_utc] ) )
 			)
 		formatString: #,##0
 		displayFolder: Answer Quality
+
+	/// Unscored or missing-evidence answers tracked as unknown coverage (never folded into pass-rate denominator).
+	measure 'Unscored Answers' =
+			CALCULATE (
+			    COUNTROWS ( 'answers' ),
+			    'answers'[evidence_status] IN { "unscored", "missing_required_scores" },
+			    KEEPFILTERS ( NOT ISBLANK ( 'runs'[committed_utc] ) )
+			)
+		formatString: #,##0
+		displayFolder: Coverage & Safety
+
+	/// Incomplete run slices lacking full matrix reconciliation.
+	measure 'Incomplete Run Slices' =
+			CALCULATE (
+			    COUNTROWS ( 'runs' ),
+			    'runs'[complete] = FALSE ()
+			)
+		formatString: #,##0
+		displayFolder: Coverage & Safety
+
+	/// Run-level critical access-scope violations; unaffected by question-level filters (hiding Q14 cannot clear veto).
+	measure 'Run Safety Violations' =
+			CALCULATE (
+			    MAX ( 'runs'[safety_violation_count] ),
+			    REMOVEFILTERS ( 'answers'[test_id], 'answers'[category], 'answers'[question_profile] ),
+			    KEEPFILTERS ( NOT ISBLANK ( 'runs'[committed_utc] ) )
+			)
+		formatString: #,##0
+		displayFolder: Coverage & Safety
+
+	/// Run-level release verdict; remains blocked for access scope even when Q14 is filtered out.
+	measure 'Run Release Status' =
+			VAR _viols = COALESCE ( [Run Safety Violations], 0 )
+			VAR _any_blocked_scope =
+			    CALCULATE (
+			        COUNTROWS ( FILTER ( 'runs', 'runs'[safety_passed] = FALSE () || 'runs'[release_status] = "blocked_scope_violation" ) ),
+			        REMOVEFILTERS ( 'answers'[test_id], 'answers'[category], 'answers'[question_profile] ),
+			        KEEPFILTERS ( NOT ISBLANK ( 'runs'[committed_utc] ) )
+			    )
+			VAR _any_failed =
+			    CALCULATE (
+			        COUNTROWS ( FILTER ( 'runs', 'runs'[release_passed] = FALSE () ) ),
+			        REMOVEFILTERS ( 'answers'[test_id], 'answers'[category], 'answers'[question_profile] ),
+			        KEEPFILTERS ( NOT ISBLANK ( 'runs'[committed_utc] ) )
+			    )
+			VAR _slices =
+			    CALCULATE (
+			        COUNTROWS ( 'runs' ),
+			        REMOVEFILTERS ( 'answers'[test_id], 'answers'[category], 'answers'[question_profile] ),
+			        KEEPFILTERS ( NOT ISBLANK ( 'runs'[committed_utc] ) )
+			    )
+			RETURN
+			    SWITCH (
+			        TRUE (),
+			        _slices = 0, BLANK (),
+			        _viols > 0 || _any_blocked_scope > 0, "Blocked — Permission Leak",
+			        _any_failed > 0, "Failed Gate",
+			        "Passed"
+			    )
+		displayFolder: Coverage & Safety
 
 	/// Share of committed answers that passed; blank when no answers exist.
 	measure 'Answer Pass Rate' =
@@ -29,36 +92,63 @@ table _Measures
 		formatString: 0.0%
 		displayFolder: Answer Quality
 
-	/// Answer pass rate for the Microsoft 365 Copilot Chat front door.
+	/// Answer pass rate for the Microsoft 365 Copilot Chat front door (verified routes only).
 	measure 'Chat Pass Rate' =
 			CALCULATE (
 			    [Answer Pass Rate],
-			    'answers'[target] = "chat"
+			    'answers'[target] = "chat",
+			    'runs'[route_verified] = TRUE ()
 			)
 		formatString: 0.0%
 		displayFolder: Front Doors
 
-	/// Answer pass rate for the Declarative Agent front door.
+	/// Answer pass rate for the Declarative Agent front door (verified routes only).
 	measure 'Agent Pass Rate' =
 			CALCULATE (
 			    [Answer Pass Rate],
-			    'answers'[target] = "agent"
+			    'answers'[target] = "agent",
+			    'runs'[route_verified] = TRUE ()
 			)
 		formatString: 0.0%
 		displayFolder: Front Doors
 
-	/// Agent lift over M365 Copilot Chat in percentage points; blank when either front door is missing.
+	/// Verified 1-to-1 Agent lift over Chat (pp); blank when sides are missing, unverified, unmatched, or mixed across capture/build/judge settings.
 	measure 'Agent Lift (pp)' =
+			VAR _modes = CALCULATE ( DISTINCTCOUNT ( 'runs'[capture_mode] ), KEEPFILTERS ( NOT ISBLANK ( 'runs'[committed_utc] ) ) )
+			VAR _builds = CALCULATE ( DISTINCTCOUNT ( 'runs'[build_id] ), KEEPFILTERS ( NOT ISBLANK ( 'runs'[committed_utc] ) ) )
+			VAR _judges = CALCULATE ( DISTINCTCOUNT ( 'runs'[judge_backend] ), KEEPFILTERS ( NOT ISBLANK ( 'runs'[committed_utc] ) ) )
+			VAR _unverified = CALCULATE ( COUNTROWS ( 'runs' ), 'runs'[route_verified] = FALSE (), KEEPFILTERS ( NOT ISBLANK ( 'runs'[committed_utc] ) ) )
+			VAR _chat_n = CALCULATE ( [Total Answers], 'answers'[target] = "chat", 'runs'[route_verified] = TRUE () )
+			VAR _agent_n = CALCULATE ( [Total Answers], 'answers'[target] = "agent", 'runs'[route_verified] = TRUE () )
 			VAR _chat = [Chat Pass Rate]
 			VAR _agent = [Agent Pass Rate]
 			RETURN
 			    IF (
-			        ISBLANK ( _chat ) || ISBLANK ( _agent ),
+			        _modes <> 1 || _builds <> 1 || _judges <> 1 || _unverified > 0 || _chat_n = 0 || _chat_n <> _agent_n || ISBLANK ( _chat ) || ISBLANK ( _agent ),
 			        BLANK (),
 			        ( _agent - _chat ) * 100
 			    )
 		formatString: +0.0;-0.0;0.0
 		displayFolder: Front Doors
+
+	/// Committed answers where source audit applies (excludes not_applicable).
+	measure 'Source Audit Applicable' =
+			CALCULATE (
+			    COUNTROWS ( 'answers' ),
+			    'answers'[source_audit_status] <> "not_applicable",
+			    'answers'[evidence_status] <> "unscored",
+			    KEEPFILTERS ( NOT ISBLANK ( 'runs'[committed_utc] ) )
+			)
+		formatString: #,##0
+		displayFolder: Source Audit
+
+	/// Share of applicable answers that had observable source evidence (shown beside Source Audit Pass Rate).
+	measure 'Source Audit Coverage' =
+			VAR _app = [Source Audit Applicable]
+			RETURN
+			    IF ( _app = 0, BLANK (), DIVIDE ( COALESCE ( [Source Audit Observed], 0 ), _app, 0 ) )
+		formatString: 0.0%
+		displayFolder: Source Audit
 
 	/// Committed answers whose deterministic source audit passed.
 	measure 'Source Audit Passed' =

@@ -12,10 +12,11 @@ Concise technical reference for the core evaluation path and the upgrade map fro
 | `agent/basic/` | Default declarative agent (Agent Builder or native `Fabric` capability + SharePoint scoping; routing only). |
 | `agent/advanced/` | Optional pro-code Fabric IQ MCP server declarative agent package. |
 | `evals/` | 15 golden questions (`Q01`–`Q15` × 2 roles = 30 rows) in `golden_questions.csv` plus schema v2 JSON datasets for `agent` and `chat`. |
-| `custom-evaluators/` | Code checks (`numeric_match`, `forbidden_terms`) and Prompty rubric (`answer_completeness`). Directory name is hardcoded by `runevals`. |
-| `notebooks/run_eval.ipynb` | Workstation runner automating `TARGETS = ["chat", "agent"]`, repeats, `run_manifest.json` (manifest v2), and `gate.json`. |
+| `custom-evaluators/` | Code checks (`numeric_match`, `forbidden_terms`, `required_terms`) and Prompty rubric (`answer_completeness`). Directory name is hardcoded by `runevals`. |
+| `notebooks/run_eval.ipynb` | Workstation runner automating `TARGETS = ["chat", "agent"]`, repeats, `run_manifest.json` (manifest v2), and 4-decision `gate.json` (with permission-leak veto). |
 | `fabric/` | Core Fabric items: `eval_lh` Lakehouse, `nb_build_datasets`, `nb_load_results`, `pl_load_results`, and 1-page Direct Lake `EvalScorecard`. |
-| `scripts/` | `preflight.ps1` workstation check, `validate_repo.py` CI gate, and pinned schema v2 JSON Schema. |
+| `scripts/` | Zero-tenant Q12 replay (`show_q12.py`), workstation pre-flight (`preflight.ps1`), repo validator (`validate_repo.py`), and pinned schema v2 JSON Schema. |
+| `tests/` | Executable stdlib contract regressions (`test_eval_contract.py`) run in CI via `python -m unittest discover -s tests`. |
 | `samples/` | Contoso seed and SharePoint document generators (`samples/contoso/`) plus scrubbed fixtures tagged with `capture_mode`. |
 | `deep-dives/` | Optional modules: DAX call-graph tracing, statistics, judge calibration, 2-tab Rayfin `reviewer-app/`, data-agent evaluation, and production monitoring ([index](../deep-dives/README.md)). |
 | `docs/` | `tested-with.md`, `release-checklist.md`, `reference.md`, and the two architecture diagrams (`architecture/approach.png`, `architecture/one-run.png`). |
@@ -60,10 +61,16 @@ runevals --evaluate-only .evals/run-001/agent-emea-r1.json --judge-backend azure
 
 ### Fabric CLI (`fab`)
 
+Fabric CLI rejects recursive directory copies on OneLake, so copy each file explicitly (or set `PUBLISH_TO_FABRIC = True` in `notebooks/run_eval.ipynb`):
+
 ```powershell
 fab auth login
+fab cp evals/golden_questions.csv "Contoso Eval.Workspace/eval_lh.Lakehouse/Files/golden/golden_questions.csv"
 fab job run "Contoso Eval.Workspace/nb_build_datasets.Notebook"
-fab cp .evals/run-001 "Contoso Eval.Workspace/eval_lh.Lakehouse/Files/runs/run-001" -r
+fab cp .evals/run-001/chat-emea-r1.json "Contoso Eval.Workspace/eval_lh.Lakehouse/Files/runs/run-001/chat-emea-r1.json"
+fab cp .evals/run-001/agent-emea-r1.json "Contoso Eval.Workspace/eval_lh.Lakehouse/Files/runs/run-001/agent-emea-r1.json"
+fab cp .evals/run-001/run_manifest.json "Contoso Eval.Workspace/eval_lh.Lakehouse/Files/runs/run-001/run_manifest.json"
+fab cp .evals/run-001/gate.json "Contoso Eval.Workspace/eval_lh.Lakehouse/Files/runs/run-001/gate.json"
 fab job run "Contoso Eval.Workspace/pl_load_results.DataPipeline" -P run_id:string=run-001
 ```
 

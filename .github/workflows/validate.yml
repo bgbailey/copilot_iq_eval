@@ -28,6 +28,15 @@ jobs:
       - name: Run repository validation
         run: python scripts/validate_repo.py
 
+      - name: Verify Contoso synthetic seed data
+        run: python samples/contoso/seed_contoso.py --verify
+
+      - name: Run executable contract tests (require nonzero tests)
+        run: python -c "import sys, unittest; r = unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.discover('tests')); sys.exit(0 if (r.testsRun > 0 and r.wasSuccessful()) else 1)"
+
+      - name: Verify no-tenant Q12 replay command
+        run: python scripts/show_q12.py
+
   build-reviewer-app:
     name: Build Rayfin reviewer app
     runs-on: ubuntu-latest

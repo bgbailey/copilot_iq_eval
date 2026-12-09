@@ -22,15 +22,23 @@ This directory holds the Microsoft Fabric items for the **Contoso Copilot × IQ 
 All four core tables use **scalar columns only** (zero Spark `Array`/`Map` columns) for clean Direct Lake framing:
 
 - **`expected`**: `expected_id` (`build_id:access_level:test_id`), `build_id`, `test_id`, `access_level`, `question_profile`, `model`, `truth_value`, `truth_dax`, `expected_doc_slug`, `forbidden_doc_slugs`, `required_terms`, `built_utc`.
-- **`runs`**: `run_slice_id` (`run_id:target:access_level:repeat`), `run_id`, `build_id`, `target`, `agent_variant`, `capture_mode`, `source_capture_id`, `access_level`, `repeat`, `started_utc`, `scored_utc`, `agent_id`, `dataset`, `suite_sha256`, `cli_version`, `judge_backend`, `judge_model`, `items`, `passed`, `complete`, `gate_pass_rate`, `gate_threshold`, `gate_passed`, `committed_utc`.
-- **`answers`**: `answer_id` (`run_id:target:access_level:repeat:test_id`), `run_slice_id`, `run_id`, `target`, `capture_mode`, `access_level`, `repeat`, `test_id`, `category`, `question_profile`, `prompt`, `expected_response`, `response`, `status`, `passed`, `error`, `citations_count`, `cited_sources_csv`, `source_audit_status`, `failed_checks_csv`.
+- **`runs`**: `run_slice_id` (`run_id:target:access_level:repeat`), `run_id`, `build_id`, `target`, `agent_variant`, `capture_mode`, `source_capture_id`, `access_level`, `repeat`, `started_utc`, `scored_utc`, `agent_id`, `dataset`, `suite_sha256`, `cli_version`, `judge_backend`, `judge_model`, `items`, `passed`, `complete`, `route_verified`, `gate_pass_rate`, `gate_threshold`, `gate_passed`, `safety_passed`, `release_passed`, `release_status`, `release_reason`, `safety_violation_count`, `committed_utc`.
+- **`answers`**: `answer_id` (`run_id:target:access_level:repeat:test_id`), `run_slice_id`, `run_id`, `target`, `capture_mode`, `access_level`, `repeat`, `test_id`, `category`, `question_profile`, `prompt`, `expected_response`, `response`, `status`, `passed`, `evidence_status`, `scope_violation`, `error`, `citations_count`, `cited_sources_csv`, `source_audit_status`, `failed_checks_csv`.
 - **`checks`**: `check_id`, `answer_id`, `run_slice_id`, `run_id`, `target`, `access_level`, `repeat`, `test_id`, `check_name`, `check_layer`, `score`, `threshold`, `result`, `reason`.
 
-## Deploying `EvalScorecard` (Direct Lake on SQL + PBIR Publish)
+## Wiring Up Review (`eval_lh` → `EvalScorecard`)
 
-1. **Bind the Lakehouse SQL analytics endpoint:** In `EvalScorecard.SemanticModel/definition/expressions.tmdl` (or via Power BI semantic model parameters after deployment), replace `"<sql-endpoint-server>"` in `SqlEndpointServer` with your `eval_lh` SQL analytics endpoint hostname (`<id>.datawarehouse.fabric.microsoft.com`) and verify `DatabaseName` matches `"eval_lh"`.
-2. **Deploy the Semantic Model first:** Import or publish `EvalScorecard.SemanticModel` into your reviewer-only Fabric workspace, bind its cloud/SSO connection if prompted, and frame/refresh the model once `runs`, `answers`, `checks`, and `expected` exist in `eval_lh`. Record the deployed `<semantic-model-id>`.
-3. **Swap `byPath` to `byConnection` for Fabric REST API publish:** In Git and Power BI Desktop, `EvalScorecard.Report/definition.pbir` uses `"byPath": { "path": "../EvalScorecard.SemanticModel" }` so the PBIP project opens locally. When publishing `EvalScorecard.Report` through the Fabric REST API (`POST /v1/workspaces/{workspaceId}/reports`), replace `datasetReference` in the upload payload copy (do **not** commit your workspace GUID back to Git!) with:
+Follow this exact order in your dedicated reviewer-only workspace:
+
+1. **Upload `evals/golden_questions.csv` first:** Copy `evals/golden_questions.csv` to OneLake `Files/golden/golden_questions.csv` in `eval_lh` **before** running `nb_build_datasets`:
+
+   ```powershell
+   fab cp evals/golden_questions.csv "Contoso Eval.Workspace/eval_lh.Lakehouse/Files/golden/golden_questions.csv"
+   ```
+
+2. **Bind notebook, lakehouse, and pipeline placeholders:** Replace `<workspace-id>`, `<eval-lh-id>`, `<nb-load-results-id>`, and `<nb-after-run-id>` in your workspace deployment copy (or via Fabric Git integration / deployment pipelines), then run `nb_build_datasets` to populate `expected` and `Files/datasets/latest/`.
+3. **Configure the SQL endpoint & SSO, and deploy the Semantic Model BEFORE the Report:** In `EvalScorecard.SemanticModel/definition/expressions.tmdl` (or via semantic model parameters after deployment), replace `"<sql-endpoint-server>"` in `SqlEndpointServer` with your `eval_lh` SQL analytics endpoint hostname (`<id>.datawarehouse.fabric.microsoft.com`), verify `DatabaseName` matches `"eval_lh"`, bind the cloud/SSO connection, and deploy/frame `EvalScorecard.SemanticModel` first. Record the deployed `<semantic-model-id>`.
+4. **Deploy `EvalScorecard.Report` bound to the deployed model:** In Git and Power BI Desktop, `EvalScorecard.Report/definition.pbir` uses `"byPath": { "path": "../EvalScorecard.SemanticModel" }`. When publishing via the Fabric REST API (`POST /v1/workspaces/{workspaceId}/reports`), swap `datasetReference` in the upload payload copy only (never commit your workspace GUID back to Git) to:
 
    ```json
    {
@@ -44,4 +52,4 @@ All four core tables use **scalar columns only** (zero Spark `Array`/`Map` colum
    }
    ```
 
-4. **Bind notebook and pipeline placeholders:** Replace `<workspace-id>`, `<eval-lh-id>`, `<nb-load-results-id>`, and `<nb-after-run-id>` in your workspace deployment copy (or via Fabric Git integration / deployment pipelines) before triggering `pl_load_results`.
+5. **Publish only complete notebook bundles:** Ad-hoc single `runevals` CLI results omit `run_manifest.json` and `gate.json` and are **not publishable**. Run [`notebooks/run_eval.ipynb`](../notebooks/run_eval.ipynb) to generate all slice JSONs, `run_manifest.json`, `gate.json`, and optional `turn_timings.json`, then publish explicitly by setting `PUBLISH_TO_FABRIC = True` (or running per-file `fab cp` commands as shown in [`quickstart/3-review-and-improve.md`](../quickstart/3-review-and-improve.md)).
