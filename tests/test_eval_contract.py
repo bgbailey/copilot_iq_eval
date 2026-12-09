@@ -441,6 +441,21 @@ class TestPackage1PermissionLeakVeto(unittest.TestCase):
         self.assertFalse(passed, "An item marked pass with empty/missing required scores must NOT pass!")
         self.assertTrue(failed)
 
+        # Real runevals v2 camelCase score keys (citations, retrievalQuery, retrievalResult) match PascalCase evaluators!
+        camel_item = _make_item(
+            test_id="Q12",
+            status="pass",
+            evaluators={"Citations": {"threshold": 2}, "RetrievalQuery": {}, "RetrievalResult": {}, "numeric_match": {"threshold": 1}},
+            scores={
+                "citations": {"result": "pass", "count": 2},
+                "retrievalQuery": {"result": "pass", "score": 1.0},
+                "retrievalResult": {"result": "pass", "score": 1.0},
+                "numeric_match": {"result": "pass", "score": 1.0},
+            },
+        )
+        ok_camel, fail_camel = self.runner["evaluate_item_passed"](camel_item)
+        self.assertTrue(ok_camel, f"camelCase runevals v2 score keys must match PascalCase evaluators: {fail_camel}")
+
         with tempfile.TemporaryDirectory() as td:
             slices, exp_by_slice, exp_matrix = _build_complete_emea_agent_bundle(
                 Path(td),

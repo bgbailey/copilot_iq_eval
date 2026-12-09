@@ -96,8 +96,14 @@ def evaluate_critical_access_rules(response_text, rules, *, scores_map=None):
         r_tol = float(rule.get("rel_tol", 0.005))
         a_tol = float(rule.get("abs_tol", 0.0))
 
-        # Check whether the backing critical evaluator produced a valid score entry
+        # Check whether the backing critical evaluator produced a valid score entry (case/camelCase normalized)
+        norm_eval = re.sub(r"[^a-z0-9]+", "", evaluator.lower())
         ev_entry = scores.get(evaluator)
+        if ev_entry is None:
+            ev_entry = next(
+                (v for k, v in scores.items() if re.sub(r"[^a-z0-9]+", "", str(k).lower()) == norm_eval),
+                None,
+            )
         ev_result = (
             str(ev_entry.get("result") or "").strip().lower()
             if isinstance(ev_entry, dict)
