@@ -6,6 +6,9 @@ import type {
   ReviewNoteRow,
   RunSliceRow,
   SourceAuditStatus,
+  TelemetryHealthRow,
+  TraceSpanRow,
+  TraceTurnRow,
 } from '../lib/types';
 
 // 100% synthetic Contoso (@contoso.com) fixture aligned with the 3 Core Tables
@@ -526,13 +529,435 @@ function buildSampleDataset(): ReviewerDataset {
     }
   }
 
+  const traceTurns: TraceTurnRow[] = [];
+  const traceSpans: TraceSpanRow[] = [];
+  const telemetryHealth: TelemetryHealthRow[] = [];
+  const qById = new Map(QUESTIONS.map((q) => [q.test_id, q]));
+
+  for (const rc of runConfigs) {
+    for (const target of targets) {
+      const targetAnswers = answers.filter((a) => a.run_id === rc.run_id && a.target === target);
+
+      if (target === 'chat') {
+        for (const ans of targetAnswers) {
+          traceTurns.push({
+            answer_id: ans.answer_id,
+            run_slice_id: ans.run_slice_id,
+            run_id: ans.run_id,
+            target: 'chat',
+            access_level: ans.access_level,
+            repeat: ans.repeat,
+            test_id: ans.test_id,
+            capture_mode: 'synthetic_fixture',
+            trace_id: '',
+            trace_status: 'not_applicable',
+            trace_match_method: '',
+            trace_confidence: '',
+            trace_candidates: 0,
+            agent_name: '',
+            models_csv: '',
+            conversation_id: '',
+            input_tokens: null,
+            output_tokens: null,
+            model_calls: 0,
+            tool_calls: 0,
+            agent_errors: 0,
+            agent_start_utc: '',
+            agent_end_utc: '',
+            client_ms: null,
+            agent_ms: null,
+            model_ms: null,
+            tool_ms: null,
+            dax_ms: null,
+            dax_cpu_ms: null,
+            other_agent_ms: null,
+            client_overhead_ms: null,
+            dax_queries: 0,
+            dax_status: 'not_applicable',
+            dax_match_method: '',
+            dax_confidence: '',
+            semantic_models_csv: '',
+            certified_model_hit: null,
+            decoy_model_hit: null,
+            otel_prompt_text: '',
+            otel_response_text: '',
+            prompt_matches_answer: null,
+            response_matches_answer: null,
+            messages_truncated: false,
+            loaded_utc: rc.committed_utc,
+          });
+        }
+        telemetryHealth.push({
+          health_id: `${rc.run_id}:chat`,
+          run_id: rc.run_id,
+          target: 'chat',
+          capture_mode: 'synthetic_fixture',
+          turns: targetAnswers.length,
+          traces_linked: 0,
+          traces_ambiguous: 0,
+          traces_pending: 0,
+          traces_none: 0,
+          method_conversation_id: 0,
+          method_prompt_user_window: 0,
+          method_prompt_window: 0,
+          method_user_window: 0,
+          method_window_only: 0,
+          dax_linked_turns: 0,
+          dax_queries: 0,
+          dax_ambiguous: 0,
+          decoy_hits: 0,
+          otel_latest_utc: '',
+          dax_latest_utc: '',
+          otel_lag_min: null,
+          dax_lag_min: null,
+          status: 'not_applicable',
+          message: 'Copilot Chat turns are not emitted by Agent 365 activity sync.',
+          committed_utc: rc.committed_utc,
+        });
+        continue;
+      }
+
+      // Agent target synthetic telemetry rows:
+      // - run-tuned-001: 12/12 matched_unique (including Q12 for both full_access and emea)
+      // - run-baseline-001: includes decoy hit (emea Q02), ambiguous_overlap (full_access Q03),
+      //   and telemetry_pending (emea Q07) so reviewers can inspect every status offline.
+      const baseEpoch = Date.parse(rc.started_utc);
+      let idx = 0;
+      for (const ans of targetAnswers) {
+        idx += 1;
+        const q = qById.get(ans.test_id);
+        const isBaseline = rc.run_id === 'run-baseline-001';
+        const isAmbig = isBaseline && ans.access_level === 'full_access' && ans.test_id === 'Q03';
+        const isPending = isBaseline && ans.access_level === 'emea' && ans.test_id === 'Q07';
+        const isDecoy = isBaseline && ans.access_level === 'emea' && ans.test_id === 'Q02';
+
+        const startMs = baseEpoch + idx * 12000;
+        const agentStartIso = new Date(startMs).toISOString();
+
+        if (isAmbig || isPending) {
+          traceTurns.push({
+            answer_id: ans.answer_id,
+            run_slice_id: ans.run_slice_id,
+            run_id: ans.run_id,
+            target: 'agent',
+            access_level: ans.access_level,
+            repeat: ans.repeat,
+            test_id: ans.test_id,
+            capture_mode: 'synthetic_fixture',
+            trace_id: '',
+            trace_status: isAmbig ? 'ambiguous_overlap' : 'telemetry_pending',
+            trace_match_method: '',
+            trace_confidence: '',
+            trace_candidates: isAmbig ? 2 : 0,
+            agent_name: '',
+            models_csv: '',
+            conversation_id: `conv-${rc.run_id}-${ans.access_level}-${ans.test_id}`,
+            input_tokens: null,
+            output_tokens: null,
+            model_calls: 0,
+            tool_calls: 0,
+            agent_errors: 0,
+            agent_start_utc: '',
+            agent_end_utc: '',
+            client_ms: isAmbig ? 5840 : 6120,
+            agent_ms: null,
+            model_ms: null,
+            tool_ms: null,
+            dax_ms: null,
+            dax_cpu_ms: null,
+            other_agent_ms: null,
+            client_overhead_ms: null,
+            dax_queries: 0,
+            dax_status: isAmbig ? 'ambiguous_overlap' : 'telemetry_pending',
+            dax_match_method: '',
+            dax_confidence: '',
+            semantic_models_csv: '',
+            certified_model_hit: null,
+            decoy_model_hit: false,
+            otel_prompt_text: '',
+            otel_response_text: '',
+            prompt_matches_answer: null,
+            response_matches_answer: null,
+            messages_truncated: false,
+            loaded_utc: rc.committed_utc,
+          });
+          continue;
+        }
+
+        const hasDax = Boolean(q?.dax_full);
+        const isCrossIq = ans.question_profile === 'cross_iq';
+        const traceId = `trace-${rc.run_id}-${ans.access_level}-${ans.test_id}`;
+        const modelMs = isCrossIq ? 2450 : hasDax ? 1820 : 1490;
+        const daxMs = hasDax ? (isDecoy ? 240 : ans.access_level === 'emea' ? 145 : 190) : 0;
+        const daxCpuMs = hasDax ? (isDecoy ? 410 : ans.access_level === 'emea' ? 290 : 380) : 0;
+        const toolMs = isCrossIq ? 1320 : hasDax ? 680 : 540;
+        const otherAgentMs = 260;
+        const agentMs = modelMs + toolMs + otherAgentMs;
+        const clientOverheadMs = 420;
+        const clientMs = agentMs + clientOverheadMs;
+        const inTok = isCrossIq ? 2140 : hasDax ? 1620 : 1480;
+        const outTok = isCrossIq ? 285 : 195;
+        const modelName = isDecoy ? 'Sales Sandbox' : 'Contoso Sales';
+        const daxText = isDecoy
+          ? 'EVALUATE ROW("v", CALCULATE([Gross Revenue], \'Date\'[Fiscal Year] = "FY2025")) /* Sales Sandbox uncertified */'
+          : ans.access_level === 'emea'
+            ? q?.dax_emea ?? ''
+            : q?.dax_full ?? '';
+        const agentEndIso = new Date(startMs + agentMs).toISOString();
+
+        traceTurns.push({
+          answer_id: ans.answer_id,
+          run_slice_id: ans.run_slice_id,
+          run_id: ans.run_id,
+          target: 'agent',
+          access_level: ans.access_level,
+          repeat: ans.repeat,
+          test_id: ans.test_id,
+          capture_mode: 'synthetic_fixture',
+          trace_id: traceId,
+          trace_status: 'matched_unique',
+          trace_match_method: 'prompt_user_window',
+          trace_confidence: 'high',
+          trace_candidates: 1,
+          agent_name: 'Contoso Commercial Insights',
+          models_csv: 'gpt-5-mini',
+          conversation_id: `conv-${rc.run_id}-${ans.access_level}-${ans.test_id}`,
+          input_tokens: inTok,
+          output_tokens: outTok,
+          model_calls: isCrossIq ? 2 : 1,
+          tool_calls: isCrossIq ? 2 : 1,
+          agent_errors: 0,
+          agent_start_utc: agentStartIso,
+          agent_end_utc: agentEndIso,
+          client_ms: clientMs,
+          agent_ms: agentMs,
+          model_ms: modelMs,
+          tool_ms: toolMs,
+          dax_ms: hasDax ? daxMs : 0,
+          dax_cpu_ms: hasDax ? daxCpuMs : 0,
+          other_agent_ms: otherAgentMs,
+          client_overhead_ms: clientOverheadMs,
+          dax_queries: hasDax ? 1 : 0,
+          dax_status: hasDax ? 'matched_unique' : 'none_observed',
+          dax_match_method: hasDax ? 'tool_window' : '',
+          dax_confidence: hasDax ? 'high' : '',
+          semantic_models_csv: hasDax ? modelName : '',
+          certified_model_hit: hasDax ? !isDecoy : null,
+          decoy_model_hit: isDecoy,
+          otel_prompt_text: ans.prompt,
+          otel_response_text: ans.response,
+          prompt_matches_answer: true,
+          response_matches_answer: true,
+          messages_truncated: false,
+          loaded_utc: rc.committed_utc,
+        });
+
+        traceSpans.push({
+          span_row_id: `${ans.answer_id}:span:root`,
+          answer_id: ans.answer_id,
+          run_id: ans.run_id,
+          target: 'agent',
+          trace_id: traceId,
+          layer: 'agent',
+          name: 'Contoso Commercial Insights',
+          start_utc: agentStartIso,
+          end_utc: agentEndIso,
+          offset_ms: 0,
+          duration_ms: agentMs,
+          parent_id: '',
+          status: 'OK',
+          match_method: '',
+          confidence: '',
+          detail: ans.prompt,
+          cpu_ms: null,
+          input_tokens: null,
+          output_tokens: null,
+          is_decoy: null,
+          loaded_utc: rc.committed_utc,
+        });
+
+        traceSpans.push({
+          span_row_id: `${ans.answer_id}:span:model1`,
+          answer_id: ans.answer_id,
+          run_id: ans.run_id,
+          target: 'agent',
+          trace_id: traceId,
+          layer: 'model',
+          name: 'gpt-5-mini',
+          start_utc: new Date(startMs + 110).toISOString(),
+          end_utc: new Date(startMs + 110 + Math.round(modelMs * 0.45)).toISOString(),
+          offset_ms: 110,
+          duration_ms: Math.round(modelMs * 0.45),
+          parent_id: 'root',
+          status: 'OK',
+          match_method: '',
+          confidence: '',
+          detail: `model=gpt-5-mini in=${Math.round(inTok * 0.45)} out=${Math.round(outTok * 0.35)}`,
+          cpu_ms: null,
+          input_tokens: Math.round(inTok * 0.45),
+          output_tokens: Math.round(outTok * 0.35),
+          is_decoy: null,
+          loaded_utc: rc.committed_utc,
+        });
+
+        if (hasDax) {
+          const toolOffset = 110 + Math.round(modelMs * 0.45) + 40;
+          const fabricToolMs = isCrossIq ? 720 : toolMs;
+          traceSpans.push({
+            span_row_id: `${ans.answer_id}:span:tool-fabric`,
+            answer_id: ans.answer_id,
+            run_id: ans.run_id,
+            target: 'agent',
+            trace_id: traceId,
+            layer: 'tool',
+            name: 'Fabric.QuerySemanticModel',
+            start_utc: new Date(startMs + toolOffset).toISOString(),
+            end_utc: new Date(startMs + toolOffset + fabricToolMs).toISOString(),
+            offset_ms: toolOffset,
+            duration_ms: fabricToolMs,
+            parent_id: 'root',
+            status: 'OK',
+            match_method: '',
+            confidence: '',
+            detail: `model=${modelName}; prompt="${ans.prompt.slice(0, 120)}"`,
+            cpu_ms: null,
+            input_tokens: null,
+            output_tokens: null,
+            is_decoy: null,
+            loaded_utc: rc.committed_utc,
+          });
+
+          traceSpans.push({
+            span_row_id: `${ans.answer_id}:dax:q1`,
+            answer_id: ans.answer_id,
+            run_id: ans.run_id,
+            target: 'agent',
+            trace_id: traceId,
+            layer: 'dax',
+            name: modelName,
+            start_utc: new Date(startMs + toolOffset + 120).toISOString(),
+            end_utc: new Date(startMs + toolOffset + 120 + daxMs).toISOString(),
+            offset_ms: toolOffset + 120,
+            duration_ms: daxMs,
+            parent_id: 'tool-fabric',
+            status: 'matched',
+            match_method: 'tool_window',
+            confidence: 'high',
+            detail: daxText,
+            cpu_ms: daxCpuMs,
+            input_tokens: null,
+            output_tokens: null,
+            is_decoy: isDecoy,
+            loaded_utc: rc.committed_utc,
+          });
+        }
+
+        if (q?.expected_doc_slug) {
+          const spOffset = 110 + Math.round(modelMs * 0.45) + (hasDax ? 790 : 40);
+          const spToolMs = isCrossIq ? 560 : toolMs;
+          traceSpans.push({
+            span_row_id: `${ans.answer_id}:span:tool-workiq`,
+            answer_id: ans.answer_id,
+            run_id: ans.run_id,
+            target: 'agent',
+            trace_id: traceId,
+            layer: 'tool',
+            name: 'SharePoint.SearchGovernancePlaybook',
+            start_utc: new Date(startMs + spOffset).toISOString(),
+            end_utc: new Date(startMs + spOffset + spToolMs).toISOString(),
+            offset_ms: spOffset,
+            duration_ms: spToolMs,
+            parent_id: 'root',
+            status: 'OK',
+            match_method: '',
+            confidence: '',
+            detail: `hit=${PLAYBOOK_SLUG}`,
+            cpu_ms: null,
+            input_tokens: null,
+            output_tokens: null,
+            is_decoy: null,
+            loaded_utc: rc.committed_utc,
+          });
+        }
+
+        traceSpans.push({
+          span_row_id: `${ans.answer_id}:span:model2`,
+          answer_id: ans.answer_id,
+          run_id: ans.run_id,
+          target: 'agent',
+          trace_id: traceId,
+          layer: 'model',
+          name: 'gpt-5-mini',
+          start_utc: new Date(startMs + agentMs - Math.round(modelMs * 0.55) - 60).toISOString(),
+          end_utc: new Date(startMs + agentMs - 60).toISOString(),
+          offset_ms: Math.max(0, agentMs - Math.round(modelMs * 0.55) - 60),
+          duration_ms: Math.round(modelMs * 0.55),
+          parent_id: 'root',
+          status: 'OK',
+          match_method: '',
+          confidence: '',
+          detail: `model=gpt-5-mini in=${Math.round(inTok * 0.55)} out=${Math.round(outTok * 0.65)}`,
+          cpu_ms: null,
+          input_tokens: Math.round(inTok * 0.55),
+          output_tokens: Math.round(outTok * 0.65),
+          is_decoy: null,
+          loaded_utc: rc.committed_utc,
+        });
+      }
+
+      const agentTurnsForRun = traceTurns.filter(
+        (t) => t.run_id === rc.run_id && t.target === 'agent',
+      );
+      const linked = agentTurnsForRun.filter((t) => t.trace_status === 'matched_unique').length;
+      const ambig = agentTurnsForRun.filter((t) => t.trace_status === 'ambiguous_overlap').length;
+      const pend = agentTurnsForRun.filter((t) => t.trace_status === 'telemetry_pending').length;
+      const none = agentTurnsForRun.filter((t) => t.trace_status === 'none_observed').length;
+      const decoyCount = agentTurnsForRun.filter((t) => t.decoy_model_hit === true).length;
+
+      telemetryHealth.push({
+        health_id: `${rc.run_id}:agent`,
+        run_id: rc.run_id,
+        target: 'agent',
+        capture_mode: 'synthetic_fixture',
+        turns: agentTurnsForRun.length,
+        traces_linked: linked,
+        traces_ambiguous: ambig,
+        traces_pending: pend,
+        traces_none: none,
+        method_conversation_id: 0,
+        method_prompt_user_window: linked,
+        method_prompt_window: 0,
+        method_user_window: 0,
+        method_window_only: 0,
+        dax_linked_turns: agentTurnsForRun.filter((t) => t.dax_queries > 0).length,
+        dax_queries: agentTurnsForRun.reduce((acc, t) => acc + t.dax_queries, 0),
+        dax_ambiguous: ambig,
+        decoy_hits: decoyCount,
+        otel_latest_utc: rc.committed_utc,
+        dax_latest_utc: rc.committed_utc,
+        otel_lag_min: 3.2,
+        dax_lag_min: 1.4,
+        status: linked === agentTurnsForRun.length ? 'complete' : 'partial',
+        message:
+          linked === agentTurnsForRun.length
+            ? ''
+            : `Linked ${linked}/${agentTurnsForRun.length} turns (pending=${pend}, ambiguous=${ambig}, decoy_hits=${decoyCount}).`,
+        committed_utc: rc.committed_utc,
+      });
+    }
+  }
+
   return {
     runs,
     answers,
     checks,
     expected: EXPECTED_ROWS,
+    traceTurns,
+    traceSpans,
+    telemetryHealth,
     source: 'sample',
     expectedUnavailable: false,
+    telemetryUnavailable: false,
     uncommittedHidden: 0,
     loadedAt: BUILT_UTC,
   };

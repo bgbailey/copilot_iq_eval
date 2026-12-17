@@ -11,8 +11,8 @@ All exact tool versions, schema pins, platform findings, and verification status
 | M365 Copilot Evaluations CLI (`@microsoft/m365-copilot-eval`) | `2.0.0-preview2` (`@preview`) | Sole evaluation runner (`runevals`) for both Declarative Agent and Copilot Chat targets. `2.0.0-preview2` is the CLI version; `2.1.0` is the dataset `schemaVersion` (`schema/v2/eval-document.schema.json`), not the CLI version. |
 | Node.js | `26.13.0` (minimum `24.12.0`) | Runtime for `runevals` and the optional reviewer app build; check Microsoft's CLI v2 upgrade guide for the latest minimum. |
 | Python | `3.12` | Used for Contoso seed generators, custom evaluators, zero-tenant Q12 replay (`scripts/show_q12.py`), contract tests (`tests/`), and the workstation runner notebook. |
-| Microsoft Fabric Apps (`@microsoft/rayfin`) | `1.36.2` | Used only by the optional 2-tab reviewer app under `deep-dives/reviewer-app/`. |
-| Skills for Fabric (`microsoft/skills-for-fabric`) | `v0.3.23` (`648d308`) | Maintainer reference patterns for semantic models, Spark, Lakehouse, and Eventhouse items (upstream changelog lists `0.3.24`, not yet verified here; customers do not need maintainer tooling). |
+| Microsoft Fabric Apps (`@microsoft/rayfin`) | `1.36.2` | Used only by the optional 3-tab reviewer app under `deep-dives/reviewer-app/`. |
+| Skills for Fabric (`microsoft/skills-for-fabric`) | `v0.3.25` (`8f482d7`) | Maintainer reference patterns for semantic models, Spark, Lakehouse, Eventhouse (`eventhouse-cli`), and Mirrored Azure Monitor (`azmon-mirroredcatalogs-operations-cli`); customers do not need maintainer tooling. |
 | Microsoft Foundry judge | `gpt-5-mini` (`2025-08-07`) | Used with `--judge-backend azure` for built-in judges and Prompty rubrics. |
 
 ## 2. Install and verify `runevals`
@@ -56,3 +56,18 @@ Installing either npm tag replaces the global `runevals` executable. Confirm `ru
 | Direct Lake Power BI report (`EvalScorecard`) & 2-tab Rayfin reviewer app deployment | **Verified live** | Verified live in the reviewer-only Fabric workspace with live DAX readback on both `live_a2a` and `synthetic_fixture` runs. |
 | Microsoft Foundry `gpt-5-mini` built-in judges & custom `.prompty` rubric (`--evaluate-only`) | **Verified live** | Verified against demo Azure Foundry project with Entra auth (`az login`). |
 | Live end-to-end M365 A2A Copilot Chat & Declarative Agent capture (`capture_mode = "live_a2a"`) | **Verified live (1-repeat 60-prompt baseline)** | Executed `60/60` complete live turns (`full_access` + regionally scoped Viewer × `chat` + `agent`, code-only) after tenant-admin WorkIQ Client App consent; `V1`–`V5` verified. Committed fixture files under `samples/` remain transparently labeled `capture_mode = "synthetic_fixture"` (no raw tenant logs or real IDs committed). Full 3-repeat `180`-prompt run and independent reviewer clean-checkout rerun remain open per [Release checklist](release-checklist.md). |
+
+## 6. Combined telemetry checks (`T1`–`T8`)
+
+Run [`deep-dives/combined-telemetry/day-one-checks.kql`](../deep-dives/combined-telemetry/day-one-checks.kql) in the `eval_telemetry` KQL database after configuring Agent 365 activity sync and Mirrored Azure Monitor (see [Combined Telemetry](../deep-dives/combined-telemetry/README.md)).
+
+| ID | Check | Status | Notes |
+|---|---|---|---|
+| `T1` | Declarative agent runs arrive in `OTelSpans` (and whether Copilot Chat turns appear) | To verify | Confirm exact `gen_ai.agent.name` for `TelemetryConfig()`. |
+| `T2` | `gen_ai.input.messages` and `gen_ai.output.messages` completeness vs. redaction/truncation | To verify | Confirms whether prompt-based turn linking tiers fire. |
+| `T3` | `execute_tool` spans emitted for Fabric semantic-model calls and argument contents | To verify | Confirms whether `dax_text` and `tool_window` tiers fire. |
+| `T4` | Caller identity emitted (`user.id` Entra object ID, `user.email` UPN, or both) | To verify | Confirms `TestUsers()` mapping for `prompt_user_window` and `user_window`. |
+| `T5` | Whether Copilot-originated `SemanticModelLogs` rows carry a shared request or conversation ID | To verify | Expected: none today; keep tiered window matching if absent. |
+| `T6` | Whether `runevals` `a2a_conversation_id` equals `gen_ai.conversation.id` | To verify | Keep `UseConversationId = false` unless exact match passes. |
+| `T7` | End-to-end ingestion lag (`TelemetryLag()`) for `OTelSpans` and `SemanticModelLogs` | To verify | Tunes `delay_minutes` and `pending_minutes`. |
+| `T8` | Mirrored `OTelSpans` schema (`Attributes` column) and cross-Eventhouse `DaxLogs()` read access | To verify | Confirms shortcut registration and monitoring DB Read permission. |

@@ -1,0 +1,300 @@
+// eval_telemetry.kql
+// Combined telemetry functions for the eval_telemetry KQL database (Fabric reviewer workspace).
+// Prerequisites: OneLake shortcuts named exactly OTelSpans, OTelEvents and OTelResources,
+// added from the Mirrored Azure Monitor item.
+// Before running: replace every <placeholder>, keep the replaced copy out of Git
+// (for example eval_telemetry.deploy.kql, which .gitignore excludes), and run each
+// .create-or-alter command in a KQL queryset connected to eval_telemetry.
+// Function names and output columns are a contract: nb_load_telemetry depends on them.
+
+// ---------------------------------------------------------------- config
+.create-or-alter function with (folder = "config", docstring = "Combined telemetry settings")
+TelemetryConfig() {
+    print
+        AgentName = "<agent-name>",      // gen_ai.agent.name of the Contoso declarative agent (check T1)
+        UseConversationId = false,       // set to true only after check T6 passes
+        ClockSkew = 3s,                  // client turn window padding, same default as Trace the Answer
+        ServerPad = 2s,                  // span window padding for SemanticModelLogs (both server clocks)
+        DecoyModel = "Sales Sandbox"     // the uncertified trap model
+}
+
+.create-or-alter function with (folder = "config", docstring = "Test users: UPN, Entra object ID and access level")
+TestUsers() {
+    datatable(UserUpn: string, UserObjectId: string, AccessLevel: string) [
+        "<full-access-test-upn>", "<full-access-test-object-id>", "full_access",
+        "<emea-test-upn>", "<emea-test-object-id>", "emea"
+    ]
+    | extend UserUpn = tolower(UserUpn), UserObjectId = tolower(UserObjectId)
+}
+
+// ---------------------------------------------------------------- sources
+.create-or-alter function with (folder = "sources", docstring = "SemanticModelLogs in the workspace monitoring Eventhouse (cross-Eventhouse query)")
+DaxLogs() {
+    cluster("<monitoring-query-uri>").database("<monitoring-database>").SemanticModelLogs
+}
+
+.create-or-alter function with (folder = "sources", docstring = "Agent 365 spans for the eval agent, attributes flattened")
+AgentSpans(lookback: timespan = 1d) {
+    let agent = toscalar(TelemetryConfig() | project AgentName);
+    external_table("OTelSpans")
+    | where TimeGenerated > ago(lookback)
+    | extend A = todynamic(Attributes), R = todynamic(column_ifexists("ResourceAttributes", dynamic(null)))
+    | extend AgentName = coalesce(tostring(A["gen_ai.agent.name"]), tostring(R["service.name"]), tostring(column_ifexists("ServiceName", "")))
+    | where AgentName =~ agent
+    | extend
+        Operation = tolower(coalesce(tostring(A["gen_ai.operation.name"]), tostring(split(Name, " ")[0]))),
+        StartUtc = TimeGenerated,
+        SpanDurationMs = todouble(column_ifexists("DurationMs", real(null))),
+        SpanEndUtc = todatetime(column_ifexists("EndTime", datetime(null)))
+    | extend EndUtc = coalesce(SpanEndUtc, StartUtc + totimespan(SpanDurationMs * 1ms))
+    | extend DurationMs = coalesce(SpanDurationMs, todouble(datetime_diff("millisecond", EndUtc, StartUtc)))
+    | project
+        TraceId, SpanId, ParentSpanId, SpanName = Name, Operation, StartUtc, EndUtc, DurationMs, AgentName,
+        ConversationId = tostring(A["gen_ai.conversation.id"]),
+        SessionId = tostring(A["microsoft.session.id"]),
+        CorrelationId = tostring(A["correlation.id"]),
+        ChannelName = tostring(A["microsoft.channel.name"]),
+        UserObjectId = tolower(tostring(A["user.id"])),
+        UserUpn = tolower(tostring(A["user.email"])),
+        Model = tostring(A["gen_ai.request.model"]),
+        InputTokens = tolong(A["gen_ai.usage.input_tokens"]),
+        OutputTokens = tolong(A["gen_ai.usage.output_tokens"]),
+        ToolName = tostring(A["gen_ai.tool.name"]),
+        ToolType = tostring(A["gen_ai.tool.type"]),
+        ToolCallId = tostring(A["gen_ai.tool.call.id"]),
+        ToolArgs = tostring(A["gen_ai.tool.call.arguments"]),
+        ToolResult = tostring(A["gen_ai.tool.call.result"]),
+        InputMessages = tostring(A["gen_ai.input.messages"]),
+        OutputMessages = tostring(A["gen_ai.output.messages"]),
+        Thought = tostring(A["microsoft.a365.agent.thought.process"]),
+        SpanStatus = tostring(column_ifexists("StatusCode", "")),
+        ErrorType = tostring(A["error.type"])
+}
+
+// ---------------------------------------------------------------- telemetry views
+.create-or-alter function with (folder = "telemetry", docstring = "One row per agent run (one trace = one user message in, one reply out)")
+AgentRuns(lookback: timespan = 1d) {
+    AgentSpans(lookback)
+    | summarize
+        AgentName = take_any(AgentName),
+        RunStartUtc = min(StartUtc), RunEndUtc = max(EndUtc),
+        InvokeStartUtc = minif(StartUtc, Operation == "invoke_agent"),
+        InvokeEndUtc = maxif(EndUtc, Operation == "invoke_agent"),
+        ConversationId = take_anyif(ConversationId, isnotempty(ConversationId)),
+        SessionId = take_anyif(SessionId, isnotempty(SessionId)),
+        CorrelationId = take_anyif(CorrelationId, isnotempty(CorrelationId)),
+        UserObjectId = take_anyif(UserObjectId, isnotempty(UserObjectId)),
+        UserUpn = take_anyif(UserUpn, isnotempty(UserUpn)),
+        Models = make_set_if(Model, isnotempty(Model)),
+        ChatInputTokens = sumif(InputTokens, Operation == "chat"),
+        ChatOutputTokens = sumif(OutputTokens, Operation == "chat"),
+        RunInputTokens = maxif(InputTokens, Operation == "invoke_agent"),
+        RunOutputTokens = maxif(OutputTokens, Operation == "invoke_agent"),
+        ModelCalls = countif(Operation == "chat"),
+        ToolCalls = countif(Operation == "execute_tool"),
+        Errors = countif(SpanStatus =~ "Error" or isnotempty(ErrorType)),
+        InvokeInput = take_anyif(InputMessages, Operation == "invoke_agent" and isnotempty(InputMessages)),
+        AnyInput = take_anyif(InputMessages, isnotempty(InputMessages)),
+        InvokeOutput = take_anyif(OutputMessages, Operation in ("invoke_agent", "output_messages") and isnotempty(OutputMessages)),
+        AnyOutput = take_anyif(OutputMessages, isnotempty(OutputMessages))
+      by TraceId
+    | extend
+        AgentStartUtc = coalesce(InvokeStartUtc, RunStartUtc),
+        AgentEndUtc = coalesce(InvokeEndUtc, RunEndUtc),
+        InputTokens = iff(ChatInputTokens > 0, ChatInputTokens, RunInputTokens),
+        OutputTokens = iff(ChatOutputTokens > 0, ChatOutputTokens, RunOutputTokens),
+        InputMessages = coalesce(InvokeInput, AnyInput),
+        OutputMessages = coalesce(InvokeOutput, AnyOutput)
+    | extend
+        AgentDurationMs = todouble(datetime_diff("millisecond", AgentEndUtc, AgentStartUtc)),
+        InputNorm = trim(@"\s+", replace_regex(tolower(InputMessages), @"[^a-z0-9]+", " "))
+    | project-away InvokeStartUtc, InvokeEndUtc, ChatInputTokens, ChatOutputTokens, RunInputTokens, RunOutputTokens, InvokeInput, AnyInput, InvokeOutput, AnyOutput
+    | join kind=leftouter (TestUsers() | project UserObjectId, MappedUpn = UserUpn, AccessLevel) on UserObjectId
+    | extend UserUpn = coalesce(UserUpn, MappedUpn)
+    | project-away UserObjectId1, MappedUpn
+}
+
+.create-or-alter function with (folder = "telemetry", docstring = "Deduplicated DAX queries (QueryEnd preferred), same rules as Trace the Answer")
+DaxQueries(lookback: timespan = 1d) {
+    let decoy = toscalar(TelemetryConfig() | project DecoyModel);
+    DaxLogs()
+    | where Timestamp > ago(lookback)
+    | where OperationName in ("QueryEnd", "QueryBegin") and isnotempty(EventText)
+    | extend
+        OperationId = tostring(column_ifexists("OperationId", "")),
+        DurationMs = todouble(column_ifexists("DurationMs", 0)),
+        CpuTimeMs = todouble(column_ifexists("CpuTimeMs", 0)),
+        OpPriority = iff(OperationName == "QueryEnd", 2, 1)
+    | extend DedupKey = iff(isnotempty(OperationId), OperationId, strcat(tostring(Timestamp), "|", tostring(ItemId), "|", hash_sha256(EventText)))
+    | summarize arg_max(OpPriority, *) by DedupKey
+    | project
+        DedupKey, OperationId,
+        QueryStartUtc = Timestamp - totimespan(DurationMs * 1ms), QueryEndUtc = Timestamp,
+        UserUpn = tolower(tostring(ExecutingUser)),
+        ModelId = tostring(ItemId), ModelName = tostring(ItemName),
+        IsDecoyModel = tostring(ItemName) =~ decoy,
+        DurationMs, CpuTimeMs,
+        QueryStatus = tostring(column_ifexists("StatusCode", "")),
+        ApplicationName = tostring(column_ifexists("ApplicationName", "")),
+        ApplicationContext = tostring(column_ifexists("ApplicationContext", "")),
+        CorrelationId = tostring(column_ifexists("CorrelationId", "")),
+        DaxText = EventText,
+        DaxKey = replace_regex(tolower(EventText), @"[^a-z0-9]+", "")
+}
+
+.create-or-alter function with (folder = "telemetry", docstring = "Agent runs linked to DAX by user and span window, without evaluation turns")
+TraceDaxLinks(lookback: timespan = 1d) {
+    let pad = toscalar(TelemetryConfig() | project ServerPad);
+    let Runs = AgentRuns(lookback) | where isnotempty(UserUpn) | project TraceId, RunUpn = UserUpn;
+    let Windows = AgentSpans(lookback)
+        | where Operation in ("invoke_agent", "execute_tool")
+        | join kind=inner Runs on TraceId
+        | project TraceId, SpanId, WindowKind = Operation, ToolName, UserUpn = RunUpn, WStart = StartUtc - pad, WEnd = EndUtc + pad;
+    let L = Windows
+        | join kind=inner (DaxQueries(lookback)) on UserUpn
+        | where QueryStartUtc <= WEnd and QueryEndUtc >= WStart
+        | extend
+            Rank = iff(WindowKind == "execute_tool", 1, 2),
+            Method = iff(WindowKind == "execute_tool", "tool_window", "agent_window"),
+            Confidence = iff(WindowKind == "execute_tool", "high", "medium")
+        | summarize arg_min(Rank, *) by TraceId, DedupKey;
+    L
+    | join kind=leftouter (L | summarize TracesPerQuery = dcount(TraceId) by DedupKey) on DedupKey
+    | extend DaxStatus = iff(TracesPerQuery > 1, "ambiguous_overlap", "matched")
+    | project TraceId, SpanId, ToolName, DedupKey, Method, Confidence, DaxStatus, QueryStartUtc, QueryEndUtc,
+              DurationMs, CpuTimeMs, ModelName, IsDecoyModel, UserUpn, DaxText
+}
+
+.create-or-alter function with (folder = "telemetry", docstring = "One agent run as a timeline: spans plus linked DAX")
+FullTrace(trace_id: string, lookback: timespan = 7d) {
+    let spans = AgentSpans(lookback)
+        | where TraceId == trace_id
+        | project StartUtc, EndUtc, DurationMs,
+                  Layer = case(Operation == "invoke_agent", "agent", Operation == "chat", "model", Operation == "execute_tool", "tool", Operation),
+                  Name = coalesce(ToolName, Model, SpanName),
+                  Detail = substring(coalesce(ToolArgs, InputMessages), 0, 2000),
+                  Status = SpanStatus;
+    let dax = TraceDaxLinks(lookback)
+        | where TraceId == trace_id
+        | project StartUtc = QueryStartUtc, EndUtc = QueryEndUtc, DurationMs, Layer = "dax", Name = ModelName,
+                  Detail = substring(DaxText, 0, 2000), Status = strcat(Method, " · ", Confidence);
+    let t0 = toscalar(spans | summarize min(StartUtc));
+    union spans, dax
+    | extend OffsetMs = todouble(datetime_diff("millisecond", StartUtc, t0))
+    | order by StartUtc asc
+}
+
+.create-or-alter function with (folder = "telemetry", docstring = "Minutes since the newest row in each source")
+TelemetryLag() {
+    let otel = toscalar(external_table("OTelSpans") | where TimeGenerated > ago(1d) | summarize max(TimeGenerated));
+    let dax = toscalar(DaxLogs() | where Timestamp > ago(1d) | summarize max(Timestamp));
+    print OtelLatestUtc = otel, DaxLatestUtc = dax, NowUtc = now(),
+          OtelLagMinutes = datetime_diff("minute", now(), otel),
+          DaxLagMinutes = datetime_diff("minute", now(), dax)
+}
+
+// ---------------------------------------------------------------- evaluation joins
+// Turns is passed in by nb_load_telemetry as an inline datatable, one row per evaluation turn:
+// (answer_id, account_upn, turn_start_utc, turn_end_utc, question_norm, conversation_id)
+
+.create-or-alter function with (folder = "eval", docstring = "Link each evaluation turn to at most one agent run")
+TurnTraceLinks(Turns: (answer_id: string, account_upn: string, turn_start_utc: datetime, turn_end_utc: datetime, question_norm: string, conversation_id: string)) {
+    let cfg = TelemetryConfig();
+    let skew = toscalar(cfg | project ClockSkew);
+    let useConv = toscalar(cfg | project UseConversationId);
+    let t0 = toscalar(Turns | summarize min(turn_start_utc)) - 1h;
+    let t1 = toscalar(Turns | summarize max(turn_end_utc)) + 1h;
+    let T = Turns
+        | extend account_upn = tolower(account_upn)
+        | join kind=leftouter (TestUsers() | project account_upn = UserUpn, account_oid = UserObjectId) on account_upn
+        | project-away account_upn1;
+    let Runs = AgentRuns(now() - t0) | where AgentStartUtc between (t0 .. t1);
+    let Scored = T
+        | extend _k = 1
+        | join kind=inner (Runs | extend _k = 1) on _k
+        | where AgentStartUtc between ((turn_start_utc - skew) .. (turn_end_utc + skew))
+        | extend
+            UserKnown = isnotempty(UserUpn) or isnotempty(UserObjectId),
+            UserMatch = (isnotempty(UserUpn) and UserUpn == account_upn) or (isnotempty(UserObjectId) and UserObjectId == account_oid),
+            ConvMatch = useConv and isnotempty(conversation_id) and conversation_id == ConversationId,
+            PromptMatch = strlen(question_norm) >= 12 and InputNorm contains question_norm
+        | where not(UserKnown) or UserMatch
+        | extend
+            Rank = case(ConvMatch, 1, PromptMatch and UserMatch, 2, PromptMatch, 3, UserMatch, 4, 5),
+            Method = case(ConvMatch, "conversation_id", PromptMatch and UserMatch, "prompt_user_window", PromptMatch, "prompt_window", UserMatch, "user_window", "window_only"),
+            Confidence = case(ConvMatch, "exact", PromptMatch, "high", UserMatch, "medium", "low");
+    let Best = Scored | summarize BestRank = min(Rank) by answer_id;
+    let Picked = Scored
+        | join kind=inner Best on answer_id
+        | where Rank == BestRank
+        | summarize Candidates = dcount(TraceId), TraceId = take_any(TraceId), Method = take_any(Method), Confidence = take_any(Confidence) by answer_id;
+    let Shared = Picked | where Candidates == 1 | summarize TurnsPerTrace = dcount(answer_id) by TraceId;
+    T
+    | join kind=leftouter Picked on answer_id
+    | join kind=leftouter Shared on TraceId
+    | extend TraceStatus = case(isempty(TraceId), "none_observed",
+                                coalesce(Candidates, tolong(0)) > 1 or coalesce(TurnsPerTrace, tolong(0)) > 1, "ambiguous_overlap",
+                                "matched_unique")
+    | project
+        answer_id,
+        TraceId = iff(TraceStatus == "matched_unique", TraceId, ""),
+        TraceStatus,
+        TraceMatchMethod = iff(TraceStatus == "matched_unique", Method, ""),
+        TraceConfidence = iff(TraceStatus == "matched_unique", Confidence, ""),
+        TraceCandidates = coalesce(Candidates, tolong(0))
+}
+
+.create-or-alter function with (folder = "eval", docstring = "Spans of each linked agent run, for the waterfall")
+TurnSpans(Turns: (answer_id: string, account_upn: string, turn_start_utc: datetime, turn_end_utc: datetime, question_norm: string, conversation_id: string)) {
+    let t0 = toscalar(Turns | summarize min(turn_start_utc)) - 1h;
+    let t1 = toscalar(Turns | summarize max(turn_end_utc)) + 1h;
+    TurnTraceLinks(Turns)
+    | where TraceStatus == "matched_unique"
+    | project answer_id, TraceId
+    | join kind=inner (AgentSpans(now() - t0) | where StartUtc between (t0 .. t1)) on TraceId
+    | project answer_id, TraceId, SpanId, ParentSpanId, Operation, SpanName, StartUtc, EndUtc, DurationMs,
+              Model, InputTokens, OutputTokens, ToolName, ToolType,
+              ToolArgs = substring(ToolArgs, 0, 4000), ToolResult = substring(ToolResult, 0, 4000),
+              InputMessages = substring(InputMessages, 0, 30000), OutputMessages = substring(OutputMessages, 0, 30000),
+              SpanStatus, ErrorType
+}
+
+.create-or-alter function with (folder = "eval", docstring = "DAX queries for each evaluation turn, best evidence first")
+TurnDaxLinks(Turns: (answer_id: string, account_upn: string, turn_start_utc: datetime, turn_end_utc: datetime, question_norm: string, conversation_id: string)) {
+    let cfg = TelemetryConfig();
+    let skew = toscalar(cfg | project ClockSkew);
+    let pad = toscalar(cfg | project ServerPad);
+    let t0 = toscalar(Turns | summarize min(turn_start_utc)) - 1h;
+    let t1 = toscalar(Turns | summarize max(turn_end_utc)) + 1h;
+    let T = Turns | extend account_upn = tolower(account_upn);
+    let Links = TurnTraceLinks(Turns) | where TraceStatus == "matched_unique" | project answer_id, TraceId;
+    let Spans = AgentSpans(now() - t0)
+        | where StartUtc between (t0 .. t1) and Operation in ("invoke_agent", "execute_tool");
+    let ServerWindows = Links
+        | join kind=inner (T | project answer_id, account_upn) on answer_id
+        | join kind=inner Spans on TraceId
+        | project answer_id, TraceId, account_upn, WindowKind = Operation, SpanId, ToolName,
+                  ToolKey = replace_regex(tolower(replace_strings(strcat(ToolArgs, " ", ToolResult),
+                            dynamic(["\\n", "\\r", "\\t", "\\\""]), dynamic([" ", " ", " ", "\""]))), @"[^a-z0-9]+", ""),
+                  WStart = StartUtc - pad, WEnd = EndUtc + pad;
+    let ClientWindows = T
+        | join kind=leftanti Links on answer_id
+        | project answer_id, TraceId = "", account_upn, WindowKind = "turn", SpanId = "", ToolName = "", ToolKey = "",
+                  WStart = turn_start_utc - skew, WEnd = turn_end_utc + skew;
+    let Dax = DaxQueries(now() - t0) | where QueryEndUtc between (t0 .. t1) | extend account_upn = UserUpn;
+    let Candidates = union ServerWindows, ClientWindows
+        | join kind=inner Dax on account_upn
+        | where QueryStartUtc <= WEnd and QueryEndUtc >= WStart
+        | extend DaxTextMatch = WindowKind == "execute_tool" and strlen(DaxKey) >= 20 and ToolKey contains DaxKey
+        | extend
+            Rank = case(DaxTextMatch, 1, WindowKind == "execute_tool", 2, WindowKind == "invoke_agent", 3, 4),
+            Method = case(DaxTextMatch, "dax_text", WindowKind == "execute_tool", "tool_window", WindowKind == "invoke_agent", "agent_window", "turn_window"),
+            Confidence = case(DaxTextMatch, "exact", WindowKind == "execute_tool", "high", "medium")
+        | summarize arg_min(Rank, *) by answer_id, DedupKey;
+    Candidates
+    | join kind=leftouter (Candidates | summarize TurnsPerQuery = dcount(answer_id) by DedupKey) on DedupKey
+    | extend DaxStatus = iff(coalesce(TurnsPerQuery, tolong(0)) > 1, "ambiguous_overlap", "matched")
+    | project answer_id, TraceId, SpanId, ToolName, DedupKey, OperationId, Method, Confidence, DaxStatus,
+              QueryStartUtc, QueryEndUtc, DurationMs, CpuTimeMs, ModelId, ModelName, IsDecoyModel,
+              QueryStatus, ApplicationName, ApplicationContext, CorrelationId, DaxText = substring(DaxText, 0, 4000)
+}

@@ -1,0 +1,52 @@
+// day-one-checks.kql — run in the eval_telemetry KQL database after a Q12 agent smoke run.
+// Record each outcome in docs/tested-with.md (Combined telemetry checks T1-T8).
+
+// T1 - Does the Contoso declarative agent appear, with which operations and channel?
+//      Also look for Copilot Chat turns (expected: none).
+external_table("OTelSpans")
+| where TimeGenerated > ago(2h)
+| extend A = todynamic(Attributes), R = todynamic(column_ifexists("ResourceAttributes", dynamic(null)))
+| summarize Spans = count(), Runs = dcount(TraceId)
+    by Agent = coalesce(tostring(A["gen_ai.agent.name"]), tostring(R["service.name"])),
+       Operation = tostring(A["gen_ai.operation.name"]),
+       Channel = tostring(A["microsoft.channel.name"])
+| order by Spans desc
+
+// T2 - Are prompts and answers complete, truncated or redacted?
+AgentSpans(2h)
+| where Operation == "invoke_agent"
+| project StartUtc, TraceId, InputChars = strlen(InputMessages), OutputChars = strlen(OutputMessages),
+          InputPreview = substring(InputMessages, 0, 600), OutputPreview = substring(OutputMessages, 0, 600)
+| order by StartUtc desc
+| take 20
+
+// T3 - Is there a tool span for the Fabric call, and what do its arguments hold?
+AgentSpans(2h)
+| where Operation == "execute_tool"
+| summarize Calls = count(), Example = take_any(substring(ToolArgs, 0, 600)) by ToolName, ToolType
+
+// T4 - Which caller identity is reported (object ID, UPN, both)?
+AgentRuns(2h)
+| summarize Runs = count() by UserObjectId, UserUpn, AccessLevel
+
+// T5 - Do Copilot-originated DAX queries carry a request or conversation ID?
+DaxQueries(2h)
+| join kind=inner (TestUsers() | project UserUpn) on UserUpn
+| project QueryEndUtc, ModelName, ApplicationName, ApplicationContext, CorrelationId, OperationId
+| take 20
+// If an ID looks promising, search the spans for it:
+// AgentSpans(2h) | where * has "<id-from-semanticmodellogs>"
+
+// T6 - Does the runevals conversation ID equal gen_ai.conversation.id?
+// Paste three a2a_conversation_id values from .evals/<run_id>/turn_timings.json:
+let ids = dynamic(["<a2a-conversation-id-1>", "<a2a-conversation-id-2>", "<a2a-conversation-id-3>"]);
+AgentRuns(2h)
+| where ConversationId in (ids) or SessionId in (ids) or CorrelationId in (ids)
+| project AgentStartUtc, TraceId, ConversationId, SessionId, CorrelationId
+
+// T7 - How far behind is each source? Run it within a minute of a test turn.
+TelemetryLag()
+
+// T8 - Schema of the mirrored table, and cross-Eventhouse access to SemanticModelLogs
+external_table("OTelSpans") | getschema
+DaxLogs() | take 1

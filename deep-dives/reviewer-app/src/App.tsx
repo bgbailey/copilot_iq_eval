@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { AnswerDetailPanel } from './components/AnswerDetailPanel';
 import { ReviewTab, type NoteScope } from './components/ReviewTab';
+import { TelemetryTab } from './components/TelemetryTab';
 import {
   createReviewNote,
   initAuthSession,
@@ -20,9 +21,11 @@ import type {
   ReviewerDataset,
   ReviewNoteRow,
   ReviewStatus,
+  TraceSpanRow,
+  TraceTurnRow,
 } from './lib/types';
 
-type TabId = 'results' | 'review';
+type TabId = 'results' | 'telemetry' | 'review';
 type StatusFilter = 'all' | 'pass' | 'fail';
 
 function formatCaptureModeLabel(mode: CaptureMode): string {
@@ -243,6 +246,24 @@ export default function App() {
     for (const row of dataset?.expected ?? []) {
       map.set(`${row.build_id}::${row.access_level}::${row.test_id}`, row);
       map.set(`${row.access_level}::${row.test_id}`, row);
+    }
+    return map;
+  }, [dataset]);
+
+  const traceTurnByAnswerId = useMemo(() => {
+    const map = new Map<string, TraceTurnRow>();
+    for (const t of dataset?.traceTurns ?? []) {
+      map.set(t.answer_id, t);
+    }
+    return map;
+  }, [dataset]);
+
+  const traceSpansByAnswerId = useMemo(() => {
+    const map = new Map<string, TraceSpanRow[]>();
+    for (const sp of dataset?.traceSpans ?? []) {
+      const list = map.get(sp.answer_id) ?? [];
+      list.push(sp);
+      map.set(sp.answer_id, list);
     }
     return map;
   }, [dataset]);
@@ -484,6 +505,13 @@ export default function App() {
         </button>
         <button
           type="button"
+          className={`rv-tab ${activeTab === 'telemetry' ? 'rv-tab-active' : ''}`}
+          onClick={() => setActiveTab('telemetry')}
+        >
+          Telemetry
+        </button>
+        <button
+          type="button"
           className={`rv-tab ${activeTab === 'review' ? 'rv-tab-active' : ''}`}
           onClick={() => setActiveTab('review')}
         >
@@ -704,6 +732,9 @@ export default function App() {
                               checks={rowChecks}
                               expected={exp}
                               expectedUnavailable={dataset.expectedUnavailable}
+                              traceTurn={traceTurnByAnswerId.get(row.answer_id)}
+                              traceSpans={traceSpansByAnswerId.get(row.answer_id) ?? []}
+                              telemetryUnavailable={dataset.telemetryUnavailable}
                               daxBusy={daxBusyId === row.answer_id}
                               daxResult={daxResults[row.answer_id]}
                               onVerifyDax={(a, e) => void handleVerifyDax(a, e)}
@@ -719,6 +750,29 @@ export default function App() {
             )}
           </div>
         </section>
+      )}
+
+      {dataset && activeTab === 'telemetry' && (
+        <TelemetryTab
+          runIds={runIds}
+          selectedRunId={selectedRunId}
+          frontDoorFilter={frontDoorFilter}
+          userFilter={userFilter}
+          availableFrontDoors={availableFrontDoors}
+          availableUsers={availableUsers}
+          answers={dataset.answers}
+          traceTurns={dataset.traceTurns}
+          telemetryHealth={dataset.telemetryHealth}
+          telemetryUnavailable={dataset.telemetryUnavailable}
+          isSample={isSample}
+          onChangeRunId={(id) => {
+            setSelectedRunId(id);
+            setExpandedAnswerId(null);
+          }}
+          onChangeFrontDoor={setFrontDoorFilter}
+          onChangeUser={setUserFilter}
+          fmtTimestamp={fmtTimestamp}
+        />
       )}
 
       {dataset && activeTab === 'review' && (

@@ -14,6 +14,8 @@ This directory holds the Microsoft Fabric items for the **Contoso Copilot × IQ 
 | **Core Pipeline** | [`pl_load_results.DataPipeline/`](pl_load_results.DataPipeline/) | Invokes `nb_load_results` with `run_id`, optional `target_filter`, `build_id`, and `baseline_run_id`. |
 | **Call-Graph Loader (Deep Dive)** | [`nb_after_run.Notebook/`](nb_after_run.Notebook/) | Optional deep-dive loader correlating `turn_timings.json` against Workspace Monitoring `SemanticModelLogs` into `eval_runs`, `eval_items`, `eval_scores`, and `eval_spans` (target-aware, non-destructive). |
 | **Call-Graph Pipeline** | [`pl_eval_after_run.DataPipeline/`](pl_eval_after_run.DataPipeline/) | Invokes `nb_after_run` for the `deep-dives/trace-the-answer` workflow. |
+| **Combined Telemetry Loader (Deep Dive)** | [`nb_load_telemetry.Notebook/`](nb_load_telemetry.Notebook/) | Optional loader querying the `eval_telemetry` Eventhouse (`TurnTraceLinks`, `TurnSpans`, `TurnDaxLinks`, `TelemetryLag`) and writing scalar tables `trace_turns`, `trace_spans`, and commit-last `telemetry_health` into `eval_lh`. |
+| **Combined Telemetry Pipeline** | [`pl_load_telemetry.DataPipeline/`](pl_load_telemetry.DataPipeline/) | Waits `delay_minutes` (default `20`) for OTel and Workspace Monitoring ingestion, then runs `nb_load_telemetry` for the `deep-dives/combined-telemetry` workflow. |
 | **Direct Lake Model** | [`EvalScorecard.SemanticModel/`](EvalScorecard.SemanticModel/) | TMDL (`definition.pbism` `4.0`, `compatibilityLevel: 1604`) Direct Lake on SQL semantic model over `runs`, `answers`, `checks`, `expected`, and `_Measures` (filtering non-blank `runs[committed_utc]`). |
 | **1-Page Power BI Report** | [`EvalScorecard.Report/`](EvalScorecard.Report/) | PBIR `v2.0.0` single-page `Evaluation Scorecard` with slicers, 4 KPI cards, Front Door × User and Question Grid matrices, and same-page cross-filtered detail table. |
 
@@ -25,6 +27,16 @@ All four core tables use **scalar columns only** (zero Spark `Array`/`Map` colum
 - **`runs`**: `run_slice_id` (`run_id:target:access_level:repeat`), `run_id`, `build_id`, `target`, `agent_variant`, `capture_mode`, `source_capture_id`, `access_level`, `repeat`, `started_utc`, `scored_utc`, `agent_id`, `dataset`, `suite_sha256`, `cli_version`, `judge_backend`, `judge_model`, `items`, `passed`, `complete`, `route_verified`, `gate_pass_rate`, `gate_threshold`, `gate_passed`, `safety_passed`, `release_passed`, `release_status`, `release_reason`, `safety_violation_count`, `committed_utc`.
 - **`answers`**: `answer_id` (`run_id:target:access_level:repeat:test_id`), `run_slice_id`, `run_id`, `target`, `capture_mode`, `access_level`, `repeat`, `test_id`, `category`, `question_profile`, `prompt`, `expected_response`, `response`, `status`, `passed`, `evidence_status`, `scope_violation`, `error`, `citations_count`, `cited_sources_csv`, `source_audit_status`, `failed_checks_csv`.
 - **`checks`**: `check_id`, `answer_id`, `run_slice_id`, `run_id`, `target`, `access_level`, `repeat`, `test_id`, `check_name`, `check_layer`, `score`, `threshold`, `result`, `reason`.
+
+### Optional Combined Telemetry Scalar Tables (`eval_lh`)
+
+When the [Combined Telemetry](../deep-dives/combined-telemetry/README.md) deep dive is enabled, `nb_load_telemetry` adds three scalar tables (`<= 4,000`-character strings for SQL analytics endpoint compatibility):
+
+- **`trace_turns`**: one row per answer linking evaluation turns to Agent 365 traces and `SemanticModelLogs` DAX (`trace_id`, `trace_status`, `trace_match_method`, `trace_confidence`, token/call counts, interval-unioned `client_ms`/`agent_ms`/`model_ms`/`tool_ms`/`dax_ms`/`dax_cpu_ms`/`other_agent_ms`/`client_overhead_ms`, `dax_status`, `certified_model_hit`, `decoy_model_hit`, and truncated `otel_prompt_text`/`otel_response_text`).
+- **`trace_spans`**: per-answer waterfall rows across `agent`, `model`, `tool`, and `dax` layers (`offset_ms`, `duration_ms`, `cpu_ms`, tokens, `is_decoy`, `match_method`, `confidence`, and `detail`).
+- **`telemetry_health`**: one commit-last row per `(run_id, target)` recording linked/pending/ambiguous counts, link methods, source lag (`otel_lag_min`, `dax_lag_min`), `status`, and `committed_utc`.
+
+> **Portal-created telemetry items:** The `eval_telemetry` Eventhouse and the `azmon_agent_telemetry` Mirrored Azure Monitor item (plus its OneLake shortcuts for `OTelSpans`, `OTelEvents`, and `OTelResources`) are created directly in the Fabric portal or via CLI/API rather than tracked as Git folders under `fabric/`. See [`deep-dives/combined-telemetry/README.md`](../deep-dives/combined-telemetry/README.md) for setup.
 
 ## Wiring Up Review (`eval_lh` → `EvalScorecard`)
 

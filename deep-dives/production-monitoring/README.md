@@ -31,6 +31,7 @@ Microsoft Agent 365 collects runtime agent activity in OpenTelemetry (OTel) form
 | Errors | `StatusCode`, `StatusMessage`, `error.type` | Alert on failing MCP connectors, timeouts, or auth errors. |
 
 - **Dashboards and alerting:** Build KQL alerts in Azure Monitor Application Insights (or connect Azure Managed Grafana to Application Insights) to alert on rising `error.type` rates, elevated tool latency, or sudden drops in expected tool calls.
+- **Query the same telemetry in Fabric next to DAX logs:** You can expose `OTelSpans`, `OTelEvents`, and `OTelResources` inside Microsoft Fabric without copying data by adding a **Mirrored Azure Monitor** item and OneLake shortcuts in an Eventhouse, then joining agent spans directly against `SemanticModelLogs`. See [Combined Telemetry](../combined-telemetry/README.md) for the KQL functions, loader pipeline, and Reviewer App views.
 
 ## 3. Governance Guardrails (Required Before Production Use)
 
