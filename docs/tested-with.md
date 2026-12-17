@@ -61,13 +61,15 @@ Installing either npm tag replaces the global `runevals` executable. Confirm `ru
 
 Run [`deep-dives/combined-telemetry/day-one-checks.kql`](../deep-dives/combined-telemetry/day-one-checks.kql) in the `eval_telemetry` KQL database after configuring Agent 365 activity sync and Mirrored Azure Monitor (see [Combined Telemetry](../deep-dives/combined-telemetry/README.md)).
 
+> **Demo-tenant live deployment status (`2026-12-17`):** Azure OTLP stack (`rg-contoso-agent-telemetry`, Log Analytics workspace, Application Insights, OTLP DCE/DCR, and `Monitoring Metrics Publisher` RBAC for `Agent365Observability`), Fabric Workspace Identity connection, Mirrored Azure Monitor item (`azmon_agent_telemetry`), `eval_telemetry` Eventhouse, `nb_load_telemetry` + `pl_load_telemetry` (`trace_turns`, `trace_spans`, `telemetry_health` in `eval_lh`), and the upgraded 3-tab Rayfin reviewer app are all deployed and verified live. Only **Step 3 (`Agent activity sync`)** is blocked in our demo tenant (`HTTP 403` on the Agent 365 observability exporters API with **Set up storage** disabled) pending a **Microsoft Agent 365** or **Microsoft 365 E7** license.
+
 | ID | Check | Status | Notes |
 |---|---|---|---|
-| `T1` | Declarative agent runs arrive in `OTelSpans` (and whether Copilot Chat turns appear) | To verify | Confirm exact `gen_ai.agent.name` for `TelemetryConfig()`. |
-| `T2` | `gen_ai.input.messages` and `gen_ai.output.messages` completeness vs. redaction/truncation | To verify | Confirms whether prompt-based turn linking tiers fire. |
-| `T3` | `execute_tool` spans emitted for Fabric semantic-model calls and argument contents | To verify | Confirms whether `dax_text` and `tool_window` tiers fire. |
-| `T4` | Caller identity emitted (`user.id` Entra object ID, `user.email` UPN, or both) | To verify | Confirms `TestUsers()` mapping for `prompt_user_window` and `user_window`. |
-| `T5` | Whether Copilot-originated `SemanticModelLogs` rows carry a shared request or conversation ID | To verify | Expected: none today; keep tiered window matching if absent. |
-| `T6` | Whether `runevals` `a2a_conversation_id` equals `gen_ai.conversation.id` | To verify | Keep `UseConversationId = false` unless exact match passes. |
-| `T7` | End-to-end ingestion lag (`TelemetryLag()`) for `OTelSpans` and `SemanticModelLogs` | To verify | Tunes `delay_minutes` and `pending_minutes`. |
-| `T8` | Mirrored `OTelSpans` schema (`Attributes` column) and cross-Eventhouse `DaxLogs()` read access | To verify | Confirms shortcut registration and monitoring DB Read permission. |
+| `T1` | Declarative agent runs arrive in `OTelSpans` (and whether Copilot Chat turns appear) | Blocked — awaiting Agent 365 / E7 license | `Agent activity sync` appears under `Agents → Settings` for Global Admin, but exporter setup requires an Agent 365 / Microsoft 365 E7 license in the demo tenant. |
+| `T2` | `gen_ai.input.messages` and `gen_ai.output.messages` completeness vs. redaction/truncation | To verify (after `T0`/`T1`) | Confirms whether prompt-based turn linking tiers fire once OTLP spans arrive. |
+| `T3` | `execute_tool` spans emitted for Fabric semantic-model calls and argument contents | To verify (after `T0`/`T1`) | Confirms whether `dax_text` and `tool_window` tiers fire once OTLP spans arrive. |
+| `T4` | Caller identity emitted (`user.id` Entra object ID, `user.email` UPN, or both) | To verify (after `T0`/`T1`) | Confirms `TestUsers()` mapping for `prompt_user_window` and `user_window`. |
+| `T5` | Whether Copilot-originated `SemanticModelLogs` rows carry a shared request or conversation ID | **Verified live (`2026-12-17`)** | Queried live `DaxQueries()` from `eval_telemetry` across certified and sandbox monitoring Eventhouses (`OperationId`/`CorrelationId` logged, no Copilot conversation ID); confirms tiered window linking is required. |
+| `T6` | Whether `runevals` `a2a_conversation_id` equals `gen_ai.conversation.id` | To verify (after `T0`/`T1`) | Keep `UseConversationId = false` unless exact match passes. |
+| `T7` | End-to-end ingestion lag (`TelemetryLag()`) for `OTelSpans` and `SemanticModelLogs` | To verify (after `T0`/`T1`) | Tunes `delay_minutes` and `pending_minutes`. |
+| `T8` | Mirrored `OTelSpans` schema (`Attributes` column) and cross-Eventhouse `DaxLogs()` read access | **Partial (`2026-12-17`)** | Cross-Eventhouse `DaxLogs()` verified live (`HTTP 200`) from `eval_telemetry` to Workspace Monitoring; `OTelSpans` shortcut registration awaits first ingested spans after `T0`. |
