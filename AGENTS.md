@@ -7,7 +7,7 @@ Earlier milestones are archived at git tags `v0.4-m7` and `v0.3-cfeval`.
 ## Repository layout
 
 - **Core path:** `README.md`, `quickstart/` (`1-setup.md`, `2-run.md`, `3-review-and-improve.md`), `agent/basic/` (default native `Fabric` capability / Agent Builder), `evals/` (15 golden questions `Q01`–`Q15` × 2 roles, schema v2), `custom-evaluators/` (directory name hardcoded by `runevals`), `notebooks/run_eval.ipynb`, `fabric/` (`eval_lh`, `nb_build_datasets`, `nb_load_results`, `pl_load_results`, 1-page Direct Lake `EvalScorecard`), `samples/`, `scripts/` (`show_q12.py`, `preflight.ps1`, `validate_repo.py`, pinned schema v2), `tests/` (stdlib `unittest` contract regressions), `docs/` (`tested-with.md`, `release-checklist.md`, `reference.md`, `architecture/approach.png`, `architecture/one-run.png`).
-- **Optional deep dives:** `agent/advanced/` (pro-code MCP server variant) and `deep-dives/` (`README.md`, DAX call-graph tracing, statistics, judges, 2-tab Rayfin `reviewer-app/`, data-agent evaluation, production monitoring).
+- **Optional deep dives:** `agent/advanced/` (pro-code MCP server variant) and `deep-dives/` (`README.md`, DAX call-graph tracing, zero-copy `combined-telemetry/`, statistics, judges, 3-tab Rayfin `reviewer-app/`, data-agent evaluation, production monitoring).
 
 ## Principles
 

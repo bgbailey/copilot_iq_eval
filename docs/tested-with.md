@@ -11,8 +11,8 @@ All exact tool versions, schema pins, platform findings, and verification status
 | M365 Copilot Evaluations CLI (`@microsoft/m365-copilot-eval`) | `2.0.0-preview2` (`@preview`) | Sole evaluation runner (`runevals`) for both Declarative Agent and Copilot Chat targets. `2.0.0-preview2` is the CLI version; `2.1.0` is the dataset `schemaVersion` (`schema/v2/eval-document.schema.json`), not the CLI version. |
 | Node.js | `26.13.0` (minimum `24.12.0`) | Runtime for `runevals` and the optional reviewer app build; check Microsoft's CLI v2 upgrade guide for the latest minimum. |
 | Python | `3.12` | Used for Contoso seed generators, custom evaluators, zero-tenant Q12 replay (`scripts/show_q12.py`), contract tests (`tests/`), and the workstation runner notebook. |
-| Microsoft Fabric Apps (`@microsoft/rayfin`) | `1.36.2` | Used only by the optional 2-tab reviewer app under `deep-dives/reviewer-app/`. |
-| Skills for Fabric (`microsoft/skills-for-fabric`) | `v0.3.23` (`648d308`) | Maintainer reference patterns for semantic models, Spark, Lakehouse, and Eventhouse items (upstream changelog lists `0.3.24`, not yet verified here; customers do not need maintainer tooling). |
+| Microsoft Fabric Apps (`@microsoft/rayfin`) | `1.36.2` | Used only by the optional 3-tab reviewer app under `deep-dives/reviewer-app/`. |
+| Skills for Fabric (`microsoft/skills-for-fabric`) | `v0.3.25` (`8f482d7`) | Maintainer reference patterns for semantic models, Spark, Lakehouse, Eventhouse (`eventhouse-cli`), and Mirrored Azure Monitor (`azmon-mirroredcatalogs-operations-cli`); customers do not need maintainer tooling. |
 | Microsoft Foundry judge | `gpt-5-mini` (`2025-08-07`) | Used with `--judge-backend azure` for built-in judges and Prompty rubrics. |
 
 ## 2. Install and verify `runevals`
@@ -56,3 +56,20 @@ Installing either npm tag replaces the global `runevals` executable. Confirm `ru
 | Direct Lake Power BI report (`EvalScorecard`) & 2-tab Rayfin reviewer app deployment | **Verified live** | Verified live in the reviewer-only Fabric workspace with live DAX readback on both `live_a2a` and `synthetic_fixture` runs. |
 | Microsoft Foundry `gpt-5-mini` built-in judges & custom `.prompty` rubric (`--evaluate-only`) | **Verified live** | Verified against demo Azure Foundry project with Entra auth (`az login`). |
 | Live end-to-end M365 A2A Copilot Chat & Declarative Agent capture (`capture_mode = "live_a2a"`) | **Verified live (1-repeat 60-prompt baseline)** | Executed `60/60` complete live turns (`full_access` + regionally scoped Viewer × `chat` + `agent`, code-only) after tenant-admin WorkIQ Client App consent; `V1`–`V5` verified. Committed fixture files under `samples/` remain transparently labeled `capture_mode = "synthetic_fixture"` (no raw tenant logs or real IDs committed). Full 3-repeat `180`-prompt run and independent reviewer clean-checkout rerun remain open per [Release checklist](release-checklist.md). |
+
+## 6. Combined telemetry checks (`T1`–`T8`)
+
+Run [`deep-dives/combined-telemetry/day-one-checks.kql`](../deep-dives/combined-telemetry/day-one-checks.kql) in the `eval_telemetry` KQL database after configuring Agent 365 activity sync and Mirrored Azure Monitor (see [Combined Telemetry](../deep-dives/combined-telemetry/README.md)).
+
+> **Demo-tenant live deployment status (`2026-12-17`):** Azure OTLP stack (`rg-contoso-agent-telemetry`, Log Analytics workspace, Application Insights, OTLP DCE/DCR, and `Monitoring Metrics Publisher` RBAC for `Agent365Observability`), Fabric Workspace Identity connection, Mirrored Azure Monitor item (`azmon_agent_telemetry`), `eval_telemetry` Eventhouse, `nb_load_telemetry` + `pl_load_telemetry` (`trace_turns`, `trace_spans`, `telemetry_health` in `eval_lh`), and the upgraded 3-tab Rayfin reviewer app are all deployed and verified live. Only **Step 3 (`Agent activity sync`)** is blocked in our demo tenant (`HTTP 403` on the Agent 365 observability exporters API with **Set up storage** disabled) pending a **Microsoft Agent 365** or **Microsoft 365 E7** license.
+
+| ID | Check | Status | Notes |
+|---|---|---|---|
+| `T1` | Declarative agent runs arrive in `OTelSpans` (and whether Copilot Chat turns appear) | Blocked — awaiting Agent 365 / E7 license | `Agent activity sync` appears under `Agents → Settings` for Global Admin, but exporter setup requires an Agent 365 / Microsoft 365 E7 license in the demo tenant. |
+| `T2` | `gen_ai.input.messages` and `gen_ai.output.messages` completeness vs. redaction/truncation | To verify (after `T0`/`T1`) | Confirms whether prompt-based turn linking tiers fire once OTLP spans arrive. |
+| `T3` | `execute_tool` spans emitted for Fabric semantic-model calls and argument contents | To verify (after `T0`/`T1`) | Confirms whether `dax_text` and `tool_window` tiers fire once OTLP spans arrive. |
+| `T4` | Caller identity emitted (`user.id` Entra object ID, `user.email` UPN, or both) | To verify (after `T0`/`T1`) | Confirms `TestUsers()` mapping for `prompt_user_window` and `user_window`. |
+| `T5` | Whether Copilot-originated `SemanticModelLogs` rows carry a shared request or conversation ID | **Verified live (`2026-12-17`)** | Queried live `DaxQueries()` from `eval_telemetry` across certified and sandbox monitoring Eventhouses (`OperationId`/`CorrelationId` logged, no Copilot conversation ID); confirms tiered window linking is required. |
+| `T6` | Whether `runevals` `a2a_conversation_id` equals `gen_ai.conversation.id` | To verify (after `T0`/`T1`) | Keep `UseConversationId = false` unless exact match passes. |
+| `T7` | End-to-end ingestion lag (`TelemetryLag()`) for `OTelSpans` and `SemanticModelLogs` | To verify (after `T0`/`T1`) | Tunes `delay_minutes` and `pending_minutes`. |
+| `T8` | Mirrored `OTelSpans` schema (`Attributes` column) and cross-Eventhouse `DaxLogs()` read access | **Partial (`2026-12-17`)** | Cross-Eventhouse `DaxLogs()` verified live (`HTTP 200`) from `eval_telemetry` to Workspace Monitoring; `OTelSpans` shortcut registration awaits first ingested spans after `T0`. |

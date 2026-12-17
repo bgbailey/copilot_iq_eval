@@ -1,9 +1,25 @@
 import type { GraphQLBackedConnector } from '@microsoft/rayfin-connector-fabric-graphql';
 import type { ConnectorConfig } from '@microsoft/rayfin-connectors';
 
-import type { answers, checks, expected, runs } from './entities.js';
+import type {
+  answers,
+  checks,
+  expected,
+  runs,
+  telemetry_health,
+  trace_spans,
+  trace_turns,
+} from './entities.js';
 
-export type { answers, checks, expected, runs } from './entities.js';
+export type {
+  answers,
+  checks,
+  expected,
+  runs,
+  telemetry_health,
+  trace_spans,
+  trace_turns,
+} from './entities.js';
 
 export const connectorConfig = {
   connector: 'fabric-sqlanalytics',
@@ -87,6 +103,102 @@ export const connectorConfig = {
       'required_terms',
       'built_utc',
     ],
+    trace_turns: [
+      'answer_id',
+      'run_slice_id',
+      'run_id',
+      'target',
+      'access_level',
+      'repeat',
+      'test_id',
+      'capture_mode',
+      'trace_id',
+      'trace_status',
+      'trace_match_method',
+      'trace_confidence',
+      'trace_candidates',
+      'agent_name',
+      'models_csv',
+      'conversation_id',
+      'input_tokens',
+      'output_tokens',
+      'model_calls',
+      'tool_calls',
+      'agent_errors',
+      'agent_start_utc',
+      'agent_end_utc',
+      'client_ms',
+      'agent_ms',
+      'model_ms',
+      'tool_ms',
+      'dax_ms',
+      'dax_cpu_ms',
+      'other_agent_ms',
+      'client_overhead_ms',
+      'dax_queries',
+      'dax_status',
+      'dax_match_method',
+      'dax_confidence',
+      'semantic_models_csv',
+      'certified_model_hit',
+      'decoy_model_hit',
+      'otel_prompt_text',
+      'otel_response_text',
+      'prompt_matches_answer',
+      'response_matches_answer',
+      'messages_truncated',
+      'loaded_utc',
+    ],
+    trace_spans: [
+      'span_row_id',
+      'answer_id',
+      'run_id',
+      'target',
+      'trace_id',
+      'layer',
+      'name',
+      'start_utc',
+      'end_utc',
+      'offset_ms',
+      'duration_ms',
+      'parent_id',
+      'status',
+      'match_method',
+      'confidence',
+      'detail',
+      'cpu_ms',
+      'input_tokens',
+      'output_tokens',
+      'is_decoy',
+      'loaded_utc',
+    ],
+    telemetry_health: [
+      'health_id',
+      'run_id',
+      'target',
+      'capture_mode',
+      'turns',
+      'traces_linked',
+      'traces_ambiguous',
+      'traces_pending',
+      'traces_none',
+      'method_conversation_id',
+      'method_prompt_user_window',
+      'method_prompt_window',
+      'method_user_window',
+      'method_window_only',
+      'dax_linked_turns',
+      'dax_queries',
+      'dax_ambiguous',
+      'decoy_hits',
+      'otel_latest_utc',
+      'dax_latest_utc',
+      'otel_lag_min',
+      'dax_lag_min',
+      'status',
+      'message',
+      'committed_utc',
+    ],
   },
 } as const satisfies ConnectorConfig;
 
@@ -96,6 +208,9 @@ export type EvalsSchema = GraphQLBackedConnector<
     answers: typeof answers;
     checks: typeof checks;
     expected: typeof expected;
+    trace_turns: typeof trace_turns;
+    trace_spans: typeof trace_spans;
+    telemetry_health: typeof telemetry_health;
   },
   typeof connectorConfig
 >;

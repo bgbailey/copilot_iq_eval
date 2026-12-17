@@ -4,6 +4,8 @@ When Copilot gives a wrong figure, cites a draft document, or feels slow, the fi
 
 See [docs/tested-with.md](../../docs/tested-with.md) for tested CLI and platform versions.
 
+> **Upgrade path — trace-backed turn-to-DAX links:** When Microsoft Agent 365 activity sync and Mirrored Azure Monitor are configured, turn-to-DAX links for the declarative agent can be backed by server-side OpenTelemetry agent and tool spans instead of relying only on client turn windows. See [Combined Telemetry](../combined-telemetry/README.md) for the zero-copy `eval_telemetry` Eventhouse, `nb_load_telemetry` loader, and Reviewer App **Telemetry** tab and **Trace** panel.
+
 ## Files in This Folder
 
 - [dax_by_test_account.kql](dax_by_test_account.kql) — Ready-to-run KQL query for your Fabric Workspace Monitoring Eventhouse (`SemanticModelLogs`), including a deduplicated per-account trace and a commented per-turn windowed correlation example.

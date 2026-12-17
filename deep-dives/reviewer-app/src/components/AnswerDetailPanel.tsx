@@ -1,10 +1,21 @@
-import type { AnswerRow, CheckRow, ExpectedRow, LiveDaxCheckResult } from '../lib/types';
+import type {
+  AnswerRow,
+  CheckRow,
+  ExpectedRow,
+  LiveDaxCheckResult,
+  TraceSpanRow,
+  TraceTurnRow,
+} from '../lib/types';
+import { TraceWaterfall } from './TraceWaterfall';
 
 interface AnswerDetailPanelProps {
   row: AnswerRow;
   checks: CheckRow[];
   expected: ExpectedRow | undefined;
   expectedUnavailable: boolean;
+  traceTurn: TraceTurnRow | undefined;
+  traceSpans: TraceSpanRow[];
+  telemetryUnavailable: boolean;
   daxBusy: boolean;
   daxResult: LiveDaxCheckResult | undefined;
   onVerifyDax: (row: AnswerRow, exp: ExpectedRow) => void;
@@ -55,6 +66,9 @@ export function AnswerDetailPanel({
   checks,
   expected,
   expectedUnavailable,
+  traceTurn,
+  traceSpans,
+  telemetryUnavailable,
   daxBusy,
   daxResult,
   onVerifyDax,
@@ -89,6 +103,13 @@ export function AnswerDetailPanel({
           <CheckLayerTable title="Answer CLI Checks (answer_cli)" rows={cliChecks} />
           <CheckLayerTable title="Source Audit Checks (source_audit)" rows={auditChecks} />
         </div>
+
+        <TraceWaterfall
+          row={row}
+          turn={traceTurn}
+          spans={traceSpans}
+          telemetryUnavailable={telemetryUnavailable}
+        />
 
         <div className="rv-actions">
           {expected?.truth_dax && (

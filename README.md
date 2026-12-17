@@ -94,8 +94,9 @@ Custom code checks and the optional completeness rubric live in `custom-evaluato
 Explore the optional modules in [Deep dives](deep-dives/README.md) and the technical [Reference](docs/reference.md):
 
 - **Trace the answer.** Match each Copilot turn to the DAX query that ran under the test user's identity.
+- **Combined telemetry.** Mirror Agent 365 OpenTelemetry traces into Fabric zero-copy (`Mirrored Azure Monitor` + `eval_telemetry`) and join them with `SemanticModelLogs` DAX ([guide & diagrams](deep-dives/combined-telemetry/README.md)).
 - **Statistics.** Repeat-run reliability and before/after significance testing.
-- **Reviewer app.** A 2-tab Fabric app where reviewers sign off results.
+- **Reviewer app.** A 3-tab Fabric app (`Results`, `Telemetry`, and `Review`) where reviewers inspect traces and sign off results.
 - **Data agent evaluation.** Test a Fabric data agent on its own before testing it inside Copilot.
 - **Production monitoring.** Turn Purview audit records and agent telemetry into new test questions.
 

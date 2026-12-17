@@ -6,6 +6,7 @@
 .env.*
 env/.env.*
 !env/.env.*.example
+*.deploy.kql
 agent/*/env/.env.*
 !agent/*/env/.env.*.example
 agent/*/appPackage/build/

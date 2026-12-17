@@ -18,8 +18,8 @@ Concise technical reference for the core evaluation path and the upgrade map fro
 | `scripts/` | Zero-tenant Q12 replay (`show_q12.py`), workstation pre-flight (`preflight.ps1`), repo validator (`validate_repo.py`), and pinned schema v2 JSON Schema. |
 | `tests/` | Executable stdlib contract regressions (`test_eval_contract.py`) run in CI via `python -m unittest discover -s tests`. |
 | `samples/` | Contoso seed and SharePoint document generators (`samples/contoso/`) plus scrubbed fixtures tagged with `capture_mode`. |
-| `deep-dives/` | Optional modules: DAX call-graph tracing, statistics, judge calibration, 2-tab Rayfin `reviewer-app/`, data-agent evaluation, and production monitoring ([index](../deep-dives/README.md)). |
-| `docs/` | `tested-with.md`, `release-checklist.md`, `reference.md`, and the two architecture diagrams (`architecture/approach.png`, `architecture/one-run.png`). |
+| `deep-dives/` | Optional modules: DAX call-graph tracing, zero-copy combined telemetry (`combined-telemetry/`), statistics, judge calibration, 3-tab Rayfin `reviewer-app/`, data-agent evaluation, and production monitoring ([index](../deep-dives/README.md)). |
+| `docs/` | `tested-with.md`, `release-checklist.md`, `reference.md`, `plans/combined-telemetry.md`, and the architecture diagrams (`architecture/approach.png`, `architecture/one-run.png`, `architecture/combined-telemetry.png`, `architecture/correlation-model.png`). |
 
 ## 2. Core CLI commands
 
@@ -93,7 +93,7 @@ Core reporting uses three Delta tables loaded by `pl_load_results` (`nb_load_res
 | `answers` | One row per `(run_id, target, access_level, repeat, test_id)` | Stores prompt, expected answer, actual answer, cited sources, and overall pass/fail verdict. |
 | `checks` | One row per individual evaluator check | Stores `numeric_match`, `forbidden_terms`, citation/retrieval checks, and LLM judge scores. |
 
-Optional 5-table trace schemas (`eval_spans`, `SemanticModelLogs` DAX correlation, and the 2-tab Rayfin `ReviewNote` app) are documented in [Deep dives](../deep-dives/README.md).
+Optional 5-table trace schemas (`eval_spans`, `SemanticModelLogs` DAX correlation), zero-copy combined telemetry tables (`trace_turns`, `trace_spans`, and commit-last `telemetry_health` loaded by `pl_load_telemetry` / `nb_load_telemetry`), and the 3-tab Rayfin `ReviewNote` app are documented in [Deep dives](../deep-dives/README.md).
 
 ## 5. Cost and prompt budget
 

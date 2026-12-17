@@ -94,3 +94,108 @@ export class expected extends Source({ schema: 'dbo', table: 'expected', primary
   @text({ optional: true, column: 'required_terms', max: 8000 }) required_terms?: string;
   @date({ optional: true, column: 'built_utc' }) built_utc?: Date;
 }
+
+@role('authenticated', ['read'])
+@entity()
+export class trace_turns extends Source({ schema: 'dbo', table: 'trace_turns', primaryKey: [] }) {
+  @text({ column: 'answer_id', max: 8000 }) answer_id!: string;
+  @text({ optional: true, column: 'run_slice_id', max: 8000 }) run_slice_id?: string;
+  @text({ column: 'run_id', max: 8000 }) run_id!: string;
+  @text({ column: 'target', max: 8000 }) target!: string;
+  @text({ optional: true, column: 'access_level', max: 8000 }) access_level?: string;
+  @int({ optional: true, column: 'repeat' }) repeat?: number;
+  @text({ optional: true, column: 'test_id', max: 8000 }) test_id?: string;
+  @text({ optional: true, column: 'capture_mode', max: 8000 }) capture_mode?: string;
+  @text({ optional: true, column: 'trace_id', max: 8000 }) trace_id?: string;
+  @text({ optional: true, column: 'trace_status', max: 8000 }) trace_status?: string;
+  @text({ optional: true, column: 'trace_match_method', max: 8000 }) trace_match_method?: string;
+  @text({ optional: true, column: 'trace_confidence', max: 8000 }) trace_confidence?: string;
+  @int({ optional: true, column: 'trace_candidates' }) trace_candidates?: number;
+  @text({ optional: true, column: 'agent_name', max: 8000 }) agent_name?: string;
+  @text({ optional: true, column: 'models_csv', max: 8000 }) models_csv?: string;
+  @text({ optional: true, column: 'conversation_id', max: 8000 }) conversation_id?: string;
+  @int({ optional: true, column: 'input_tokens' }) input_tokens?: number;
+  @int({ optional: true, column: 'output_tokens' }) output_tokens?: number;
+  @int({ optional: true, column: 'model_calls' }) model_calls?: number;
+  @int({ optional: true, column: 'tool_calls' }) tool_calls?: number;
+  @int({ optional: true, column: 'agent_errors' }) agent_errors?: number;
+  @date({ optional: true, column: 'agent_start_utc' }) agent_start_utc?: Date;
+  @date({ optional: true, column: 'agent_end_utc' }) agent_end_utc?: Date;
+  @decimal({ optional: true, column: 'client_ms' }) client_ms?: number;
+  @decimal({ optional: true, column: 'agent_ms' }) agent_ms?: number;
+  @decimal({ optional: true, column: 'model_ms' }) model_ms?: number;
+  @decimal({ optional: true, column: 'tool_ms' }) tool_ms?: number;
+  @decimal({ optional: true, column: 'dax_ms' }) dax_ms?: number;
+  @decimal({ optional: true, column: 'dax_cpu_ms' }) dax_cpu_ms?: number;
+  @decimal({ optional: true, column: 'other_agent_ms' }) other_agent_ms?: number;
+  @decimal({ optional: true, column: 'client_overhead_ms' }) client_overhead_ms?: number;
+  @int({ optional: true, column: 'dax_queries' }) dax_queries?: number;
+  @text({ optional: true, column: 'dax_status', max: 8000 }) dax_status?: string;
+  @text({ optional: true, column: 'dax_match_method', max: 8000 }) dax_match_method?: string;
+  @text({ optional: true, column: 'dax_confidence', max: 8000 }) dax_confidence?: string;
+  @text({ optional: true, column: 'semantic_models_csv', max: 8000 }) semantic_models_csv?: string;
+  @boolean({ optional: true, column: 'certified_model_hit' }) certified_model_hit?: boolean;
+  @boolean({ optional: true, column: 'decoy_model_hit' }) decoy_model_hit?: boolean;
+  @text({ optional: true, column: 'otel_prompt_text', max: 8000 }) otel_prompt_text?: string;
+  @text({ optional: true, column: 'otel_response_text', max: 8000 }) otel_response_text?: string;
+  @boolean({ optional: true, column: 'prompt_matches_answer' }) prompt_matches_answer?: boolean;
+  @boolean({ optional: true, column: 'response_matches_answer' }) response_matches_answer?: boolean;
+  @boolean({ optional: true, column: 'messages_truncated' }) messages_truncated?: boolean;
+  @date({ optional: true, column: 'loaded_utc' }) loaded_utc?: Date;
+}
+
+@role('authenticated', ['read'])
+@entity()
+export class trace_spans extends Source({ schema: 'dbo', table: 'trace_spans', primaryKey: [] }) {
+  @text({ column: 'span_row_id', max: 8000 }) span_row_id!: string;
+  @text({ column: 'answer_id', max: 8000 }) answer_id!: string;
+  @text({ column: 'run_id', max: 8000 }) run_id!: string;
+  @text({ column: 'target', max: 8000 }) target!: string;
+  @text({ optional: true, column: 'trace_id', max: 8000 }) trace_id?: string;
+  @text({ optional: true, column: 'layer', max: 8000 }) layer?: string;
+  @text({ optional: true, column: 'name', max: 8000 }) name?: string;
+  @date({ optional: true, column: 'start_utc' }) start_utc?: Date;
+  @date({ optional: true, column: 'end_utc' }) end_utc?: Date;
+  @decimal({ optional: true, column: 'offset_ms' }) offset_ms?: number;
+  @decimal({ optional: true, column: 'duration_ms' }) duration_ms?: number;
+  @text({ optional: true, column: 'parent_id', max: 8000 }) parent_id?: string;
+  @text({ optional: true, column: 'status', max: 8000 }) status?: string;
+  @text({ optional: true, column: 'match_method', max: 8000 }) match_method?: string;
+  @text({ optional: true, column: 'confidence', max: 8000 }) confidence?: string;
+  @text({ optional: true, column: 'detail', max: 8000 }) detail?: string;
+  @decimal({ optional: true, column: 'cpu_ms' }) cpu_ms?: number;
+  @int({ optional: true, column: 'input_tokens' }) input_tokens?: number;
+  @int({ optional: true, column: 'output_tokens' }) output_tokens?: number;
+  @boolean({ optional: true, column: 'is_decoy' }) is_decoy?: boolean;
+  @date({ optional: true, column: 'loaded_utc' }) loaded_utc?: Date;
+}
+
+@role('authenticated', ['read'])
+@entity()
+export class telemetry_health extends Source({ schema: 'dbo', table: 'telemetry_health', primaryKey: [] }) {
+  @text({ column: 'health_id', max: 8000 }) health_id!: string;
+  @text({ column: 'run_id', max: 8000 }) run_id!: string;
+  @text({ column: 'target', max: 8000 }) target!: string;
+  @text({ optional: true, column: 'capture_mode', max: 8000 }) capture_mode?: string;
+  @int({ optional: true, column: 'turns' }) turns?: number;
+  @int({ optional: true, column: 'traces_linked' }) traces_linked?: number;
+  @int({ optional: true, column: 'traces_ambiguous' }) traces_ambiguous?: number;
+  @int({ optional: true, column: 'traces_pending' }) traces_pending?: number;
+  @int({ optional: true, column: 'traces_none' }) traces_none?: number;
+  @int({ optional: true, column: 'method_conversation_id' }) method_conversation_id?: number;
+  @int({ optional: true, column: 'method_prompt_user_window' }) method_prompt_user_window?: number;
+  @int({ optional: true, column: 'method_prompt_window' }) method_prompt_window?: number;
+  @int({ optional: true, column: 'method_user_window' }) method_user_window?: number;
+  @int({ optional: true, column: 'method_window_only' }) method_window_only?: number;
+  @int({ optional: true, column: 'dax_linked_turns' }) dax_linked_turns?: number;
+  @int({ optional: true, column: 'dax_queries' }) dax_queries?: number;
+  @int({ optional: true, column: 'dax_ambiguous' }) dax_ambiguous?: number;
+  @int({ optional: true, column: 'decoy_hits' }) decoy_hits?: number;
+  @date({ optional: true, column: 'otel_latest_utc' }) otel_latest_utc?: Date;
+  @date({ optional: true, column: 'dax_latest_utc' }) dax_latest_utc?: Date;
+  @decimal({ optional: true, column: 'otel_lag_min' }) otel_lag_min?: number;
+  @decimal({ optional: true, column: 'dax_lag_min' }) dax_lag_min?: number;
+  @text({ optional: true, column: 'status', max: 8000 }) status?: string;
+  @text({ optional: true, column: 'message', max: 8000 }) message?: string;
+  @date({ optional: true, column: 'committed_utc' }) committed_utc?: Date;
+}

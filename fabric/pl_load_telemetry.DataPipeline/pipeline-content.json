@@ -1,0 +1,76 @@
+{
+  "properties": {
+    "description": "Delayed Microsoft Fabric combined telemetry loader pipeline: waits for Agent 365 OTLP mirroring and Workspace Monitoring ingestion, then invokes nb_load_telemetry to populate trace_turns, trace_spans, and commit-last telemetry_health in eval_lh.",
+    "activities": [
+      {
+        "name": "Wait_for_telemetry_ingestion",
+        "type": "Wait",
+        "dependsOn": [],
+        "typeProperties": {
+          "waitTimeInSeconds": {
+            "value": "@mul(pipeline().parameters.delay_minutes, 60)",
+            "type": "Expression"
+          }
+        }
+      },
+      {
+        "name": "Run_nb_load_telemetry",
+        "type": "TridentNotebook",
+        "dependsOn": [
+          {
+            "activity": "Wait_for_telemetry_ingestion",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ],
+        "policy": {
+          "timeout": "0.02:00:00",
+          "retry": 0,
+          "retryIntervalInSeconds": 30,
+          "secureOutput": false,
+          "secureInput": false
+        },
+        "typeProperties": {
+          "workspaceId": "<workspace-id>",
+          "notebookId": "<nb-load-telemetry-id>",
+          "parameters": {
+            "run_id": {
+              "value": {
+                "value": "@pipeline().parameters.run_id",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "target_filter": {
+              "value": {
+                "value": "@pipeline().parameters.target_filter",
+                "type": "Expression"
+              },
+              "type": "string"
+            }
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "run_id": {
+        "type": "string",
+        "defaultValue": "run-baseline-001"
+      },
+      "target_filter": {
+        "type": "string",
+        "defaultValue": "agent"
+      },
+      "delay_minutes": {
+        "type": "int",
+        "defaultValue": 20
+      }
+    },
+    "annotations": [
+      "copilot_iq_eval",
+      "v1.0",
+      "combined-telemetry"
+    ]
+  }
+}
