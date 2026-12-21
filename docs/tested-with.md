@@ -73,3 +73,18 @@ Run [`deep-dives/combined-telemetry/day-one-checks.kql`](../deep-dives/combined-
 | `T6` | Whether `runevals` `a2a_conversation_id` equals `gen_ai.conversation.id` | To verify (after `T0`/`T1`) | Keep `UseConversationId = false` unless exact match passes. |
 | `T7` | End-to-end ingestion lag (`TelemetryLag()`) for `OTelSpans` and `SemanticModelLogs` | To verify (after `T0`/`T1`) | Tunes `delay_minutes` and `pending_minutes`. |
 | `T8` | Mirrored `OTelSpans` schema (`Attributes` column) and cross-Eventhouse `DaxLogs()` read access | **Partial (`2026-12-17`)** | Cross-Eventhouse `DaxLogs()` verified live (`HTTP 200`) from `eval_telemetry` to Workspace Monitoring; `OTelSpans` shortcut registration awaits first ingested spans after `T0`. |
+
+## 7. Hosted Power BI authoring MCP checks (`A1`–`A6`, `2026-12-21`)
+
+Verified live for [Act 6 of the Microsoft IQ demo](../deep-dives/microsoft-iq-demo/README.md#builder-client-act-6) with the hosted server `powerbi-authoring-hosted` v0.6.0 (preview) and GitHub Copilot CLI 1.0.126-4, signed in as a workspace Admin.
+
+| ID | Check | Status | Notes |
+|---|---|---|---|
+| `A1` | Hosted server accepts the demo admin's Entra token; lists its tools | **Verified live** | 19 tools (database, model, table, column, measure, relationship, partition, connection, calculation group, calendar, function, named expression, query group, user hierarchy, perspective, culture, object translation, security role and DAX query operations). |
+| `A2` | Connect to a Fabric semantic model by ID; list measures; run DAX | **Verified live** | `ConnectFabric`, `measure_operations List` and `dax_query_operations Execute` all succeeded against the certified models. |
+| `A3` | Add, validate and delete measures on a certified model | **Verified live** | Two measures added, validated with DAX, then deleted. The model definition matched the pre-change export except for the `PBI_ProTooling` annotation. |
+| `A4` | Copilot CLI drives the change end to end through [`authoring_mcp_bridge.py`](../deep-dives/microsoft-iq-demo/authoring_mcp_bridge.py) | **Verified live** | One prompt, about one minute: connect, list, create two measures, validate. A follow-up turn changed a measure definition. The first launch after a cold start timed out connecting (60 s); the next launches connected. |
+| `A5` | The agent uses a new measure | **Partial** | Used within minutes when the measure is named in the question. For unnamed questions it ignored the new measures for about 25 minutes in one run and used them about 12 minutes after creation in another. |
+| `A6` | Row-level security from the authoring session | **Partial** | `dax_query_operations` with `impersonation.roles = ["RegionScope"]` works (zero rows for a user not in the mapping table). Impersonating a user by UPN failed with a permissions error. |
+
+Findings: authoring writes appear in `SemanticModelLogs` as `CommandBegin`/`CommandEnd` with `ApplicationName = MCP-PBIModeling-Public`, which separates them from Copilot's own queries. In Copilot Chat, discount and return rates were computed ad hoc from raw columns without any new measure. Copilot Cowork was not enabled for the demo user, and its Fabric IQ plugin is read-only.

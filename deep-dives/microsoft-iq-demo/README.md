@@ -6,6 +6,8 @@ A 25-minute, iterative demo that shows what Microsoft IQ means in practice. One 
 - **Work IQ:** documents in SharePoint (an operating plan, a reliability standard, review notes, and the Commercial Governance Playbook).
 - **Web IQ:** Copilot's web grounding for public context.
 
+An optional sixth act (about 6 minutes) puts on the builder hat: it encodes a policy as governed measures in a Fabric semantic model from a coding agent, then shows Copilot using them.
+
 The emphasis is Fabric data: five Fabric turns come first, and the other IQs join one at a time. Everything here was rehearsed live on the reference demo tenant; the expected numbers below come from the certified models.
 
 > **Worked example, not a portable seed.** The numbers and region names (East, West, Central, International; categories Bikes, Components, Accessories, Clothing, Services; FY2023 to FY2027) come from the reference demo models, not from `samples/contoso/tables`. If your models differ, regenerate the expected values with the DAX in [Ground truth](#ground-truth) and adjust the plan targets in `samples/contoso/build_demo_docs.py`.
@@ -17,6 +19,8 @@ The emphasis is Fabric data: five Fabric turns come first, and the other IQs joi
 | [`prompts.json`](prompts.json) | Every prompt, expected result, and talk track (single source of truth) |
 | [`build_prompt_deck.py`](build_prompt_deck.py) | Builds a click-to-copy presenter page from `prompts.json` |
 | [`show_dax_trace.py`](show_dax_trace.py) | Proof page: the DAX Copilot ran, per model, as the signed-in user |
+| [`authoring_mcp_bridge.py`](authoring_mcp_bridge.py) | Act 6: stdio bridge that lets Copilot CLI use the hosted Power BI authoring MCP with the Azure CLI profile you choose |
+| [`authoring-mcp.example.json`](authoring-mcp.example.json) | Act 6: MCP server entry to copy and fill in (no secrets) |
 | [`../../samples/contoso/build_demo_docs.py`](../../samples/contoso/build_demo_docs.py) | Builds the three Work IQ documents |
 
 ## Setup
@@ -31,6 +35,7 @@ The emphasis is Fabric data: five Fabric turns come first, and the other IQs joi
 3. Wait for SharePoint to index them (it took under 30 minutes on the reference tenant), then check with Copilot: `Find the FY2027 Q1 Regional Operating Plan in SharePoint.`
 4. Sign in to Copilot as a user with access to all regions. Pre-sign a second window as the East-scoped test user for the governance beat.
 5. Keep the Fabric capacity running and warm: run one Fabric-backed prompt 15 minutes before you start. Fabric-backed answers take 40 to 90 seconds.
+6. For Act 6 only, set up the [builder client](#builder-client-act-6).
 
 ### The three documents
 
@@ -41,6 +46,28 @@ They extend the playbook story without repeating its canary facts (the 5.0% vari
 | `Contoso_FY2027_Q1_Regional_Operating_Plan.docx` | Quarterly gross revenue plan by region (total $3,735,000), an 8.0% operating margin floor, and the International assumption of a 12% Bikes recovery |
 | `Contoso_Service_Reliability_Standard.docx` | OPS-REL-101: more than 6 Sev1 incidents in a region in a quarter needs a reliability review within 5 business days. OPS-REL-102: a Tier 1 service with more than 5 Sev1 incidents in a year needs an executive sponsor |
 | `Contoso_FY2027_Q1_Commercial_Review_Notes.docx` | Why the quarter looked the way it did: a Central dealer promotion, EMEA distributors clearing stock, West Returns Portal instability, and actions |
+
+## Builder client (Act 6)
+
+Act 6 uses the hosted Power BI authoring MCP server (preview, `https://api.fabric.microsoft.com/v1/mcp/powerbi/authoring`) from GitHub Copilot CLI. The server runs as the signed-in user, so that user needs **Write** permission on the semantic model (workspace Admin, Member or Contributor) and the Fabric tenant setting *Users can use the Power BI Model Context Protocol server endpoints* must be on. Copilot Cowork is not part of this act: its Fabric IQ plugin only reads, and it has no authoring connector.
+
+1. Sign the Azure CLI into the demo admin account in its **own profile**, so it cannot fall back to another account:
+
+   ```powershell
+   $env:AZURE_CONFIG_DIR = "<profile folder>"
+   az login --tenant <demo tenant ID>
+   ```
+
+2. Copy [`authoring-mcp.example.json`](authoring-mcp.example.json) outside the repo and fill in the profile folder, the admin UPN and the tenant ID. The bridge refuses to start if the profile's user or tenant does not match them.
+3. Start Copilot CLI with only that server. In the same terminal, with a separate `COPILOT_HOME` if your user-level MCP configuration points at other tenants:
+
+   ```powershell
+   copilot --additional-mcp-config "@<path to your copy>" --disable-builtin-mcps
+   ```
+
+4. Do not register the hosted server and the local `@microsoft/powerbi-modeling-mcp` server together, and do not edit the same model with both.
+
+The change is additive: two measures on the `Incident` table of `Service Operations`. Export the model definition first (Fabric `getDefinition` with TMDL) and keep it outside the repo. To reset for the next run, delete the two measures (`measure_operations` with `Delete`, or ask the agent to remove exactly those two) and confirm four measures remain: `Incidents`, `Sev1 Incidents`, `MTTR Hours`, `Impacted Customers`. The authoring MCP adds its name to the model's `PBI_ProTooling` annotation; that is harmless.
 
 ## The story in one line
 
@@ -58,6 +85,7 @@ Use `python build_prompt_deck.py` for a click-to-copy page. Prompts below are ex
 | **3** Web IQ | 3 | Public bicycle market context, weighted against internal data | Public sources plus an evidence hierarchy |
 | **4** Close | 2 | Three CFO recommendations, each tagged by source type | One screen |
 | **5** Proof | 3 | `show_dax_trace.py`; the same question as the East-scoped user | DAX under the presenter's identity; East sees only East |
+| **6** Builder hat | 6 | Agent hedges on a reliability review; Copilot CLI adds two governed measures through the authoring MCP; the agent answers from them | West is the only region needing review (8 Sev1 against a threshold of 6) |
 
 ## Ground truth
 
@@ -73,6 +101,7 @@ Values from the certified models for FY2027 Q1 (1 July to 30 September 2026), ch
 | Sev1 incidents | West 8, Central 5, East 2, International 2 (total 17) |
 | Plan vs actual (plan from the document) | Central +7.75%, West +2.34%, East -0.97%, International -9.29%, total +0.39% (+$14,556) |
 | Not rehearsed | If International hit plan, only Central is outside +/-5%. FY2026 Tier 1 services above 5 Sev1: Order Management (6) |
+| Act 6: Sev1 review status, FY2027 Q1 | West 8 `Review required`; Central 5, East 2, International 2 `Within threshold` (threshold 6, policy OPS-REL-101). FY2026 Q4 for comparison: East 11 `Review required` |
 
 Verify any number with a read-only DAX query against the model, for example:
 
@@ -100,4 +129,8 @@ SUMMARIZECOLUMNS(
 - **Chat only for the cross-IQ acts.** The `Contoso Commercial Insights` agent is scoped to the playbook by design and cannot see the three extra documents or the public web. Use it for the governance contrast, not for Acts 2 and 3.
 - **Chat and row-level security.** In the 2026-12-09 evaluation run, Chat disclosed out-of-scope values for the East-scoped user in two questions. Show the East-scoped user through the agent, not Chat.
 - **Documents are synthetic.** Names and notes are invented for the demo.
+- **Act 6 changes a certified model.** Run it on a demo copy of the models, or reset it afterwards. The workspace name in the Act 6 builder prompt is the reference tenant's; replace it with yours.
+- **Act 6 discovery.** Asked by name ("Using the Reliability Review Status measure..."), the agent used the new measure within minutes. Asked without the name, it ignored the measures for at least 25 minutes in one rehearsal (hand-written descriptions) and used them about 12 minutes after creation in another (descriptions that name the Service Reliability Standard). Use the named prompt for the live act.
+- **Act 6 is a preview feature.** The hosted authoring MCP can change; it has no transactions, traces or report-page editing. In Copilot Chat, Copilot already computes ad hoc discount and return rates from raw columns, so choose a change that visibly alters the answer, like this policy rule.
+- **Cowork.** Copilot Cowork was not enabled for the demo user ("Request access"). Even when enabled, its Fabric IQ plugin is read-only and gives no citations back to the report.
 - **Foundry IQ** is not covered; see [what's next](../README.md).

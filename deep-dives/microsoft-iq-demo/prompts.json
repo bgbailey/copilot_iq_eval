@@ -148,6 +148,51 @@
           "say": "Row-level security travels with the user through Copilot."
         }
       ]
+    },
+    {
+      "id": "6",
+      "name": "Builder hat: encode the policy in the model",
+      "minutes": 6,
+      "where": "Contoso Commercial Insights agent, plus a terminal running GitHub Copilot CLI with the Power BI authoring MCP",
+      "steps": [
+        {
+          "id": "6.1",
+          "label": "Before: the agent hedges",
+          "setup": "New chat in the Contoso Commercial Insights agent. The agent cannot read the Service Reliability Standard (Work IQ document), so it only has the data.",
+          "prompt": "Which regions need a reliability review for Sev1 incidents in FY2027 Q1?",
+          "expect": [
+            "Sev1 counts are right: West 8, Central 5, East 2, International 2",
+            "It says the formal review threshold could not be verified",
+            "West and Central named as 'candidates' (Central is not over the policy threshold)"
+          ],
+          "say": "In Act 2 Chat found the standard through Work IQ. This agent only sees the data, so it hedges. Now the builder fixes that in the model."
+        },
+        {
+          "id": "6.2",
+          "label": "Builder: add the policy as governed measures",
+          "setup": "Terminal pinned to the demo Azure profile, then: copilot --additional-mcp-config @<your authoring-mcp.local.json> --disable-builtin-mcps. See README, 'Builder client'.",
+          "prompt": "You are the data model builder for Contoso. Connect to the semantic model \"Service Operations\" in the Fabric workspace \"ws-demo-copilot-iq-eval-certified\". List its existing measures first. Our Service Reliability Standard (policy OPS-REL-101) says a region needs a reliability review when it has more than 6 Sev1 incidents in a fiscal quarter. Add two governed measures to the Incident table: \"Sev1 Review Threshold\" (the number 6) and \"Reliability Review Status\". The status returns \"Review required\" or \"Within threshold\" only when exactly one region and one fiscal quarter are in scope, is blank for a blank region, and returns \"Evaluate per region and fiscal quarter\" otherwise. Give both a clear description that names the policy. Then validate with a DAX query for FY2027 Q1 by region and show me the results as a table. Do not change anything else.",
+          "expect": [
+            "Connects, lists the 4 existing measures (Incidents, Sev1 Incidents, MTTR Hours, Impacted Customers)",
+            "Creates Sev1 Review Threshold (6) and Reliability Review Status on the Incident table",
+            "Validation table: West 8 'Review required'; Central 5, East 2, International 2 'Within threshold'",
+            "About one to two minutes end to end"
+          ],
+          "say": "The policy from the document is now a governed measure with a description, written by an agent through the authoring MCP in about a minute. Existing measures and security roles are untouched."
+        },
+        {
+          "id": "6.3",
+          "label": "After: the agent answers from the model",
+          "setup": "New chat in the same agent. Name the measure: the agent used the new measure at once when asked by name, but did not pick it up from an unnamed question in rehearsal.",
+          "prompt": "Using the Reliability Review Status measure in the Service Operations model, which regions need a reliability review in FY2027 Q1?",
+          "expect": [
+            "West is the only region requiring a review",
+            "Central, East and International are within threshold",
+            "No hedging about an unverified threshold"
+          ],
+          "say": "Same agent, same data, no document access. The rule now lives in the model, so every report and agent gets the same answer."
+        }
+      ]
     }
   ],
   "optional": [
