@@ -97,7 +97,7 @@ Two candidates at the best tier, or one run claimed by two turns, gives `ambiguo
 
 | Rank | `match_method` | Window | `confidence` | Notes |
 |---|---|---|---|---|
-| 1 | `dax_text` | A tool span whose arguments or result contain the same DAX (compared as lowercase letters and digits) | exact | Depends on check T3 |
+| 1 | `dax_text` | A tool span whose arguments or result contain the same DAX (compared as lowercase letters and digits, with JSON escapes such as `\u0022` removed and the log's `[WaitTime: N ms]` suffix ignored) | exact | The Power BI tool result embeds the DAX it ran (check T3) |
 | 2 | `tool_window` | `execute_tool` span ± 2 s, where the span's start is estimated from the previous span's stamp (tool spans are instants stamped at completion) | high | Both clocks are server-side |
 | 3 | `agent_window` | `invoke_agent` span ± 2 s | medium | No tool window contains the query |
 | 4 | `turn_window` | Client turn window ± 3 s | medium | No linked trace; the same rule as Trace the Answer |
@@ -331,25 +331,38 @@ DaxQueries(lookback: timespan = 1d) {
         ApplicationContext = tostring(column_ifexists("ApplicationContext", "")),
         CorrelationId = tostring(column_ifexists("CorrelationId", "")),
         DaxText = EventText,
-        DaxKey = replace_regex(tolower(EventText), @"[^a-z0-9]+", "")
+        // Compare DAX as letters and digits only; the logged text can end with "[WaitTime: N ms]", which the agent's copy lacks.
+        DaxKey = replace_regex(tolower(replace_regex(EventText, @"\s*\[WaitTime:[^\]]*\]\s*$", "")), @"[^a-z0-9]+", "")
 }
 
 .create-or-alter function with (folder = "telemetry", docstring = "Agent runs linked to DAX by user and span window, without evaluation turns")
 TraceDaxLinks(lookback: timespan = 1d) {
     let pad = toscalar(TelemetryConfig() | project ServerPad);
     let Runs = AgentRuns(lookback) | where isnotempty(UserUpn) | project TraceId, RunUpn = UserUpn;
+    // The Power BI tool result embeds the DAX it ran, with JSON escapes such as \u0022; strip those before comparing.
     let Windows = AgentSpans(lookback)
         | where Operation in ("invoke_agent", "execute_tool")
         | join kind=inner Runs on TraceId
-        | project TraceId, SpanId, WindowKind = Operation, ToolName, UserUpn = RunUpn, WStart = StartUtc - pad, WEnd = EndUtc + pad;
-    let L = Windows
+        | project TraceId, SpanId, WindowKind = Operation, ToolName, UserUpn = RunUpn,
+                  ToolKey = iff(Operation == "execute_tool",
+                      replace_regex(tolower(replace_strings(replace_regex(strcat(ToolArgs, " ", ToolResult), @"\\+u00[0-9a-fA-F]{2}", ""),
+                          dynamic(["\\n", "\\r", "\\t", "\\\""]), dynamic([" ", " ", " ", "\""]))), @"[^a-z0-9]+", ""), ""),
+                  WStart = StartUtc - pad, WEnd = EndUtc + pad;
+    let C = Windows
         | join kind=inner (DaxQueries(lookback)) on UserUpn
         | where QueryStartUtc <= WEnd and QueryEndUtc >= WStart
+        | extend DaxTextMatch = WindowKind == "execute_tool" and strlen(DaxKey) >= 20 and ToolKey contains DaxKey
         | extend
-            Rank = iff(WindowKind == "execute_tool", 1, 2),
-            Method = iff(WindowKind == "execute_tool", "tool_window", "agent_window"),
-            Confidence = iff(WindowKind == "execute_tool", "high", "medium")
+            Rank = case(DaxTextMatch, 1, WindowKind == "execute_tool", 2, 3),
+            Method = case(DaxTextMatch, "dax_text", WindowKind == "execute_tool", "tool_window", "agent_window"),
+            Confidence = case(DaxTextMatch, "exact", WindowKind == "execute_tool", "high", "medium")
         | summarize arg_min(Rank, *) by TraceId, DedupKey;
+    // A query belongs to the runs with the best evidence: an exact text match beats an overlapping time window,
+    // so parallel sessions of one user stay separable. Equal best evidence in two runs is ambiguous_overlap.
+    let L = C
+        | join kind=inner (C | summarize BestRank = min(Rank) by DedupKey) on DedupKey
+        | where Rank == BestRank
+        | project-away DedupKey1, BestRank;
     L
     | join kind=leftouter (L | summarize TracesPerQuery = dcount(TraceId) by DedupKey) on DedupKey
     | extend DaxStatus = iff(TracesPerQuery > 1, "ambiguous_overlap", "matched")
@@ -466,7 +479,7 @@ TurnDaxLinks(Turns: (answer_id: string, account_upn: string, turn_start_utc: dat
         | join kind=inner (T | project answer_id, account_upn) on answer_id
         | join kind=inner Spans on TraceId
         | project answer_id, TraceId, account_upn, WindowKind = Operation, SpanId, ToolName,
-                  ToolKey = replace_regex(tolower(replace_strings(strcat(ToolArgs, " ", ToolResult),
+                  ToolKey = replace_regex(tolower(replace_strings(replace_regex(strcat(ToolArgs, " ", ToolResult), @"\\+u00[0-9a-fA-F]{2}", ""),
                             dynamic(["\\n", "\\r", "\\t", "\\\""]), dynamic([" ", " ", " ", "\""]))), @"[^a-z0-9]+", ""),
                   WStart = StartUtc - pad, WEnd = EndUtc + pad;
     let ClientWindows = T
@@ -474,7 +487,7 @@ TurnDaxLinks(Turns: (answer_id: string, account_upn: string, turn_start_utc: dat
         | project answer_id, TraceId = "", account_upn, WindowKind = "turn", SpanId = "", ToolName = "", ToolKey = "",
                   WStart = turn_start_utc - skew, WEnd = turn_end_utc + skew;
     let Dax = DaxQueries(now() - t0) | where QueryEndUtc between (t0 .. t1) | extend account_upn = UserUpn;
-    let Candidates = union ServerWindows, ClientWindows
+    let C = union ServerWindows, ClientWindows
         | join kind=inner Dax on account_upn
         | where QueryStartUtc <= WEnd and QueryEndUtc >= WStart
         | extend DaxTextMatch = WindowKind == "execute_tool" and strlen(DaxKey) >= 20 and ToolKey contains DaxKey
@@ -483,6 +496,12 @@ TurnDaxLinks(Turns: (answer_id: string, account_upn: string, turn_start_utc: dat
             Method = case(DaxTextMatch, "dax_text", WindowKind == "execute_tool", "tool_window", WindowKind == "invoke_agent", "agent_window", "turn_window"),
             Confidence = case(DaxTextMatch, "exact", WindowKind == "execute_tool", "high", "medium")
         | summarize arg_min(Rank, *) by answer_id, DedupKey;
+    // A query belongs to the turns with the best evidence: an exact text match beats an overlapping time window,
+    // so parallel sessions of one user stay separable. Equal best evidence in two turns is ambiguous_overlap.
+    let Candidates = C
+        | join kind=inner (C | summarize BestRank = min(Rank) by DedupKey) on DedupKey
+        | where Rank == BestRank
+        | project-away DedupKey1, BestRank;
     Candidates
     | join kind=leftouter (Candidates | summarize TurnsPerQuery = dcount(answer_id) by DedupKey) on DedupKey
     | extend DaxStatus = iff(coalesce(TurnsPerQuery, tolong(0)) > 1, "ambiguous_overlap", "matched")
@@ -834,13 +853,13 @@ npx rayfin up
 | T0 | Can Agent 365 reach the endpoint? | Test connection (step 3) | Success | Recheck the role assignment; for another tenant, confirm the export is supported before continuing |
 | T1 | Do declarative-agent runs arrive, and do Copilot Chat turns? | `day-one-checks.kql` T1 | `invoke_agent` rows for the Contoso agent (`Runs` counts root spans; a blank `TraceId` is normal); no Chat rows expected | No agent rows: stop; the deep dive falls back to Trace the Answer. Chat rows: allow `chat` in `target_filter` |
 | T2 | Are prompts and answers complete? | T2 | The golden question is visible; the answer matches `runevals` | Redacted or truncated: prompt tiers stop matching and links fall to `user_window`; note it in the README |
-| T3 | Is there a tool span for the Fabric call, with useful arguments? | T3 | `execute_tool` spans; arguments hold the question or the DAX | No tool span: DAX links use `agent_window`; no DAX in arguments: `dax_text` never fires |
+| T3 | Is there a tool span for the Fabric call, with useful arguments? | T3 | `execute_tool` spans; the arguments or result hold the question or the DAX | No tool span: DAX links use `agent_window`; no DAX in arguments or result: `dax_text` never fires |
 | T4 | Which user identity is reported? | T4 | `user.id` (object ID) and ideally `user.email` | Neither: links fall to `window_only`; keep one turn in flight at a time |
 | T5 | Do Copilot-originated DAX queries carry a request or conversation ID? | T5 | An ID that also appears in a span attribute | None found (expected today): keep window tiers |
 | T6 | Does `a2a_conversation_id` equal `gen_ai.conversation.id`? | T6 | Matching rows | Set `UseConversationId = false` |
 | T7 | How long does each hop take? | T7, right after a turn | Minutes for both sources | Raise `delay_minutes` and `pending_minutes` |
 | T8 | Is the mirrored schema as expected, and is the cross-Eventhouse query allowed? | T8 | `Attributes` present; `DaxLogs()` returns a row | Adjust `AgentSpans()` to the schema; share the monitoring database with the loader's identity |
-| T9 | Which method links each DAX query to an agent run? | T9 | `tool_window` and `agent_window` rows (`dax_text` only if a tool passes DAX text) | Only `turn_window` rows: no run linked; check T1 to T4 first |
+| T9 | Which method links each DAX query to an agent run? | T9 | `dax_text` rows for the answer-bearing queries, `tool_window` rows for tool-metadata queries | Only `tool_window` rows: the tool result does not carry the DAX, or the escapes changed; only `turn_window` rows: no run linked, check T1 to T4 first |
 
 ## 8. Acceptance walkthrough
 
@@ -961,8 +980,8 @@ TelemetryLag()
 external_table("OTelSpans") | getschema
 DaxLogs() | take 1
 
-// T9 - Which method links each DAX query to an agent run? Tool spans are instants stamped at completion
-//      (AgentSpans estimates their start), so expect tool_window and agent_window, and dax_text only if a tool passes DAX text.
+// T9 - Which method links each DAX query to an agent run? Expect dax_text (exact) for the queries the agent's Power BI
+//      tool ran, because its result embeds the DAX, and tool_window (high) for tool-metadata queries with no text.
 TraceDaxLinks(2h)
 | summarize Queries = count() by Method, Confidence, DaxStatus
 ```

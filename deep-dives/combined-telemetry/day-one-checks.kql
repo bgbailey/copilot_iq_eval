@@ -52,7 +52,7 @@ TelemetryLag()
 external_table("OTelSpans") | getschema
 DaxLogs() | take 1
 
-// T9 - Which method links each DAX query to an agent run? Tool spans are instants stamped at completion
-//      (AgentSpans estimates their start), so expect tool_window and agent_window, and dax_text only if a tool passes DAX text.
+// T9 - Which method links each DAX query to an agent run? Expect dax_text (exact) for the queries the agent's Power BI
+//      tool ran, because its result embeds the DAX, and tool_window (high) for tool-metadata queries with no text.
 TraceDaxLinks(2h)
 | summarize Queries = count() by Method, Confidence, DaxStatus

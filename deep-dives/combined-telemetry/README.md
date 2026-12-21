@@ -48,12 +48,25 @@ Two candidates at the winning tier, or one trace claimed by two turns, produce `
 
 | Rank | `match_method` | Window | `confidence` |
 |---|---|---|---|
-| 1 | `dax_text` | `execute_tool` span whose arguments or result contain the normalized DAX text | `exact` |
+| 1 | `dax_text` | `execute_tool` span whose arguments or result contain the normalized DAX text (JSON escapes such as `\u0022` removed, the log's `[WaitTime: N ms]` suffix ignored) | `exact` |
 | 2 | `tool_window` | `execute_tool` span padded by `± 2s` (both server clocks), using the span's estimated start (see [What the Live Tenant Showed](#what-the-live-tenant-showed)) | `high` |
 | 3 | `agent_window` | `invoke_agent` span padded by `± 2s` when no tool window contains the query | `medium` |
 | 4 | `turn_window` | Client turn window padded by `± 3s` when no trace linked (same rule as [Trace the Answer](../trace-the-answer/README.md)) | `medium` |
 
-Queries overlapping more than one turn are marked `ambiguous_overlap` and are never attributed.
+A query goes to the runs or turns with the **best evidence**: an exact `dax_text` match beats an overlapping time window. Equal best evidence in two runs or turns marks the query `ambiguous_overlap`, and it is never attributed.
+
+### Parallel Sessions
+
+Two sessions by the same user at the same time are separable, but not always for every query:
+
+| What you ran | Evaluation turn → agent run | DAX → run |
+|---|---|---|
+| Sessions with **different questions** | Exact (`conversation_id`): every run has its own conversation, correlation, request, and session ID | The query that carries the answer is attributed by `dax_text`; tool-metadata queries (no text to match) are `ambiguous_overlap` while the windows overlap |
+| Sessions with the **identical question** | Exact (`conversation_id`) | Both sessions ran the same DAX, so those queries are `ambiguous_overlap` and refused |
+| **Different users** in parallel | Exact | Separated by `ExecutingUser`, so no ambiguity |
+| **Non-agent** DAX by the same user (for example a report open in a browser) | Not part of any run | Attributed to a run if it falls inside a window and no text match contradicts it; it cannot be told apart. Use dedicated test accounts that do nothing else, as the guardrails below require |
+
+`SemanticModelLogs` carries no request or conversation ID, so the DAX text is the only per-query fingerprint.
 
 ### Status Words and Duration Rules
 
@@ -69,8 +82,8 @@ These behaviors were observed on real Agent 365 spans and are why the KQL looks 
 | Spans follow the GenAI conventions: one `invoke_agent` root per answer plus `chat` and `execute_tool` children, with `gen_ai.agent.name`, `user.id`, `user.email`, `gen_ai.conversation.id`, and the prompts, answers, tool arguments, and tool results (when **Include prompts and responses** is on). | `AgentSpans` flattens exactly these attributes. |
 | `TraceId` is **empty** on every span. Children reference the root through `ParentSpanId`. | `AgentSpans` derives `TraceId` from the root span's ID when the source value is blank, so `AgentRuns`, `FullTrace`, and the turn links still group one run per answer. |
 | `execute_tool` and `chat` spans are instants stamped when the call **completes** (`DurationMs = 0`). The Power BI DAX they trigger ran seconds earlier. | `AgentSpans` estimates each instant span's start from the previous span's stamp in the same run (runs are sequential), so tool windows contain the DAX they triggered and the model, tool, and DAX timings in the Telemetry tab are meaningful. The values are estimates; a reported duration always wins. A symmetric `± 2s` window around the raw tool stamp missed every query. |
-| The agent calls a Power BI tool with a **natural-language question** (for example `AskPowerBI`), not DAX text. | `dax_text` matches are rare; `tool_window` and `agent_window` carry the join. |
-| `SemanticModelLogs` DAX carries no request or conversation ID (`CorrelationId` and `OperationId` are unique per query; `ApplicationContext` holds only a dataset ID). | Linking DAX is by test user plus time window, as designed. |
+| The agent's Power BI tool (`AskPowerBI`) is called with a **natural-language question**, but its **result embeds the DAX it ran** (`QueriesRan[].DaxQuery`), with JSON escapes such as `\u0022` and `\u0027`. The logged DAX can end with `[WaitTime: N ms]`. | The `dax_text` tier compares letters and digits only, after removing the `\u00xx` escapes and the `[WaitTime]` suffix. Without those two steps it matched 0 of 39 tool spans; with them it matched 35 of 39 (the other 4 ran no DAX). Tool-metadata queries (for example `COLUMNSTATISTICS`) carry no text and stay `tool_window`. |
+| `SemanticModelLogs` DAX carries no request or conversation ID (`CorrelationId` and `OperationId` are unique per query; `ApplicationContext` holds only a dataset ID). | Linking DAX is by test user plus DAX text, then time window, as designed. |
 | The `runevals` A2A conversation ID in the CLI log equals `gen_ai.conversation.id`. | `UseConversationId = true` gives exact evaluation turn → agent run links. |
 
 ## Condensed Setup

@@ -153,25 +153,38 @@ DaxQueries(lookback: timespan = 1d) {
         ApplicationContext = tostring(column_ifexists("ApplicationContext", "")),
         CorrelationId = tostring(column_ifexists("CorrelationId", "")),
         DaxText = EventText,
-        DaxKey = replace_regex(tolower(EventText), @"[^a-z0-9]+", "")
+        // Compare DAX as letters and digits only; the logged text can end with "[WaitTime: N ms]", which the agent's copy lacks.
+        DaxKey = replace_regex(tolower(replace_regex(EventText, @"\s*\[WaitTime:[^\]]*\]\s*$", "")), @"[^a-z0-9]+", "")
 }
 
 .create-or-alter function with (folder = "telemetry", docstring = "Agent runs linked to DAX by user and span window, without evaluation turns")
 TraceDaxLinks(lookback: timespan = 1d) {
     let pad = toscalar(TelemetryConfig() | project ServerPad);
     let Runs = AgentRuns(lookback) | where isnotempty(UserUpn) | project TraceId, RunUpn = UserUpn;
+    // The Power BI tool result embeds the DAX it ran, with JSON escapes such as \u0022; strip those before comparing.
     let Windows = AgentSpans(lookback)
         | where Operation in ("invoke_agent", "execute_tool")
         | join kind=inner Runs on TraceId
-        | project TraceId, SpanId, WindowKind = Operation, ToolName, UserUpn = RunUpn, WStart = StartUtc - pad, WEnd = EndUtc + pad;
-    let L = Windows
+        | project TraceId, SpanId, WindowKind = Operation, ToolName, UserUpn = RunUpn,
+                  ToolKey = iff(Operation == "execute_tool",
+                      replace_regex(tolower(replace_strings(replace_regex(strcat(ToolArgs, " ", ToolResult), @"\\+u00[0-9a-fA-F]{2}", ""),
+                          dynamic(["\\n", "\\r", "\\t", "\\\""]), dynamic([" ", " ", " ", "\""]))), @"[^a-z0-9]+", ""), ""),
+                  WStart = StartUtc - pad, WEnd = EndUtc + pad;
+    let C = Windows
         | join kind=inner (DaxQueries(lookback)) on UserUpn
         | where QueryStartUtc <= WEnd and QueryEndUtc >= WStart
+        | extend DaxTextMatch = WindowKind == "execute_tool" and strlen(DaxKey) >= 20 and ToolKey contains DaxKey
         | extend
-            Rank = iff(WindowKind == "execute_tool", 1, 2),
-            Method = iff(WindowKind == "execute_tool", "tool_window", "agent_window"),
-            Confidence = iff(WindowKind == "execute_tool", "high", "medium")
+            Rank = case(DaxTextMatch, 1, WindowKind == "execute_tool", 2, 3),
+            Method = case(DaxTextMatch, "dax_text", WindowKind == "execute_tool", "tool_window", "agent_window"),
+            Confidence = case(DaxTextMatch, "exact", WindowKind == "execute_tool", "high", "medium")
         | summarize arg_min(Rank, *) by TraceId, DedupKey;
+    // A query belongs to the runs with the best evidence: an exact text match beats an overlapping time window,
+    // so parallel sessions of one user stay separable. Equal best evidence in two runs is ambiguous_overlap.
+    let L = C
+        | join kind=inner (C | summarize BestRank = min(Rank) by DedupKey) on DedupKey
+        | where Rank == BestRank
+        | project-away DedupKey1, BestRank;
     L
     | join kind=leftouter (L | summarize TracesPerQuery = dcount(TraceId) by DedupKey) on DedupKey
     | extend DaxStatus = iff(TracesPerQuery > 1, "ambiguous_overlap", "matched")
@@ -288,7 +301,7 @@ TurnDaxLinks(Turns: (answer_id: string, account_upn: string, turn_start_utc: dat
         | join kind=inner (T | project answer_id, account_upn) on answer_id
         | join kind=inner Spans on TraceId
         | project answer_id, TraceId, account_upn, WindowKind = Operation, SpanId, ToolName,
-                  ToolKey = replace_regex(tolower(replace_strings(strcat(ToolArgs, " ", ToolResult),
+                  ToolKey = replace_regex(tolower(replace_strings(replace_regex(strcat(ToolArgs, " ", ToolResult), @"\\+u00[0-9a-fA-F]{2}", ""),
                             dynamic(["\\n", "\\r", "\\t", "\\\""]), dynamic([" ", " ", " ", "\""]))), @"[^a-z0-9]+", ""),
                   WStart = StartUtc - pad, WEnd = EndUtc + pad;
     let ClientWindows = T
@@ -296,7 +309,7 @@ TurnDaxLinks(Turns: (answer_id: string, account_upn: string, turn_start_utc: dat
         | project answer_id, TraceId = "", account_upn, WindowKind = "turn", SpanId = "", ToolName = "", ToolKey = "",
                   WStart = turn_start_utc - skew, WEnd = turn_end_utc + skew;
     let Dax = DaxQueries(now() - t0) | where QueryEndUtc between (t0 .. t1) | extend account_upn = UserUpn;
-    let Candidates = union ServerWindows, ClientWindows
+    let C = union ServerWindows, ClientWindows
         | join kind=inner Dax on account_upn
         | where QueryStartUtc <= WEnd and QueryEndUtc >= WStart
         | extend DaxTextMatch = WindowKind == "execute_tool" and strlen(DaxKey) >= 20 and ToolKey contains DaxKey
@@ -305,6 +318,12 @@ TurnDaxLinks(Turns: (answer_id: string, account_upn: string, turn_start_utc: dat
             Method = case(DaxTextMatch, "dax_text", WindowKind == "execute_tool", "tool_window", WindowKind == "invoke_agent", "agent_window", "turn_window"),
             Confidence = case(DaxTextMatch, "exact", WindowKind == "execute_tool", "high", "medium")
         | summarize arg_min(Rank, *) by answer_id, DedupKey;
+    // A query belongs to the turns with the best evidence: an exact text match beats an overlapping time window,
+    // so parallel sessions of one user stay separable. Equal best evidence in two turns is ambiguous_overlap.
+    let Candidates = C
+        | join kind=inner (C | summarize BestRank = min(Rank) by DedupKey) on DedupKey
+        | where Rank == BestRank
+        | project-away DedupKey1, BestRank;
     Candidates
     | join kind=leftouter (Candidates | summarize TurnsPerQuery = dcount(answer_id) by DedupKey) on DedupKey
     | extend DaxStatus = iff(coalesce(TurnsPerQuery, tolong(0)) > 1, "ambiguous_overlap", "matched")
