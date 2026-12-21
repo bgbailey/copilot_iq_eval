@@ -69,11 +69,11 @@
           {
             "id": "S4.1",
             "label": "A reusable measure, or the policy comparison",
-            "setup": "Only use the named measure if it is still deployed. After the rehearsal it was removed, and this prompt then behaves as the fallback below.",
+            "setup": "The two measures were deployed to the reference model on 2026-12-21 for this demo. A new measure is not visible to Chat or the agent straight away (see the expected results), so re-test it the morning of the demo. If the measure is missing, the prompt behaves as the fallback below.",
             "prompt": "Using the Reliability Review Status measure in the Service Operations model, which regions need a reliability review in FY2027 Q1? Show the Sev1 count and status by region. If the measure is missing, say so. Read only.",
             "expect": [
               "Measure deployed: West 8 Review required; Central 5, East 2, International 2 within threshold",
-              "Measure missing (verified live 2026-12-21): Chat says the measure is missing, lists Sev1 West 8, Central 5, East 2, International 2 (total 17), then applies OPS-REL-101 from the SharePoint reliability standard (more than 6 Sev1 in a region in a quarter, review within 5 business days) and names West, labelled as a policy comparison and not a measure result",
+              "Measure missing or not yet visible: Chat says the measure is missing. In one run it then listed the Sev1 counts (West 8, Central 5, East 2, International 2; 17 in total) and applied OPS-REL-101 from the SharePoint reliability standard (more than 6 Sev1 in a region in a quarter, review within 5 business days) to name West, labelled as a policy comparison and not a measure result; in another it returned no counts at all. Either way it does not invent a status",
               "Separate from the finance rule. Optional drill: International Bikes -10.17% year over year; International operating margin 6.2% against an 8.0% floor; they coincide, which is not proof of cause"
             ],
             "say": "The analyst defines the rule once in the model. A business user then asks for the result and gets the same answer in every report and agent."
