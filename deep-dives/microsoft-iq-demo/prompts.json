@@ -193,6 +193,63 @@
           "say": "Same agent, same data, no document access. The rule now lives in the model, so every report and agent gets the same answer."
         }
       ]
+    },
+    {
+      "id": "7",
+      "name": "Creator hat: one Cowork task, three IQs, then a deck",
+      "minutes": 7,
+      "where": "Copilot, switch the mode from Chat to Cowork (one task, same thread throughout)",
+      "steps": [
+        {
+          "id": "7.1",
+          "label": "Fabric IQ: the number",
+          "setup": "Home page, choose Cowork. The Fabric IQ plugin is on by default and Work IQ is automatic. Needs a spending policy that selects Cowork (see README).",
+          "prompt": "Using Fabric IQ and the certified Sales Analytics report, how did gross revenue perform by region in FY2027 Q1 (July to September 2026) compared with the same quarter last year? Show a short table. Read only: do not send, create or change anything.",
+          "expect": [
+            "Total $3,749,556 vs $3,502,127, +7.1%",
+            "East +5.4%, West +7.4%, Central +14.0%, International +0.5%",
+            "Names the report and workspace it used; about 30 seconds"
+          ],
+          "say": "Cowork starts as a task, not a chat turn. It found the report, read its schema and ran the query for me."
+        },
+        {
+          "id": "7.2",
+          "label": "Work IQ: the plan and the rule",
+          "prompt": "Now compare that against our plan. Find the FY2027 Q1 Regional Operating Plan in SharePoint, show actual versus plan gross revenue by region including the total, and flag any region that breaches the variance rule in our Commercial Governance Playbook. Read only.",
+          "expect": [
+            "Central +7.75% and International -9.29% breach the 5.0% rule; total +0.39% (+$14,556)",
+            "Cites the Operating Plan and both playbook versions, and the escalation mailbox",
+            "Notes that 'prior period' is undefined in the playbook",
+            "May mention the unsent escalation draft from the Act 2 rehearsal; about 40 seconds"
+          ],
+          "say": "It went and found the plan and the rule on its own, applied the rule in both directions, and told me what the policy leaves undefined."
+        },
+        {
+          "id": "7.3",
+          "label": "Web IQ: public context, weighted",
+          "prompt": "Now add public context. What is happening in the public bicycle market that could explain softer international demand for bikes? Use public web sources with links, and tell me how much weight to give them compared with our own data. Read only.",
+          "expect": [
+            "Re-queries the model: International Bikes -10.2% ($196,710 to $176,712); other categories +5.6% combined",
+            "Bikes by region: Central +22.2%, West +3.0%, East -0.3%, International -10.2%",
+            "Public factors with clickable citations, ranked high, medium and low by source quality",
+            "Concludes the shortfall looks International-specific, not a market slump; about 20 seconds"
+          ],
+          "say": "The public web is background. Our certified data is the record, and Cowork ranks the sources and says so."
+        },
+        {
+          "id": "7.4",
+          "label": "Create: the deliverable",
+          "setup": "Start this turn live, then switch to the pre-run deck while it works (building the deck took about four minutes in rehearsal).",
+          "prompt": "Now turn this into a short PowerPoint for the Regional Finance Desk review of FY2027 Q1: four slides. 1) headline and total versus plan, 2) actual versus plan by region with the two FIN-GOV-204 breaches, 3) International Bikes root cause from the certified model, 4) public context with source weights and the next steps. Use only figures we have confirmed above, name the source on each slide, and save it to my OneDrive. Do not send or share it.",
+          "expect": [
+            "A four-slide deck saved to OneDrive, not sent or shared",
+            "Slide 1: $3,749,556 vs $3,735,000 plan, +$14,556 (+0.39%); slide 2: table, bar chart against the 5% limits and two escalation cards; slide 3: International Bikes -10.2% and charts by category and region; slide 4: four public sources weighted, and four next steps",
+            "A source line on every slide; speaker notes carry the exact figures and links",
+            "It flags its own derived number (about $43.6K, the gap to the plan's 12% Bikes recovery) and that the cover picture is AI-generated"
+          ],
+          "say": "Chat reasons; Cowork delivers. The deck uses only numbers we confirmed in this thread, and every slide names its source."
+        }
+      ]
     }
   ],
   "optional": [

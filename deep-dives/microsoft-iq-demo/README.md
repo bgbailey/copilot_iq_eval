@@ -6,7 +6,7 @@ A 25-minute, iterative demo that shows what Microsoft IQ means in practice. One 
 - **Work IQ:** documents in SharePoint (an operating plan, a reliability standard, review notes, and the Commercial Governance Playbook).
 - **Web IQ:** Copilot's web grounding for public context.
 
-An optional sixth act (about 6 minutes) puts on the builder hat: it encodes a policy as governed measures in a Fabric semantic model from a coding agent, then shows Copilot using them.
+An optional sixth act (about 6 minutes) puts on the builder hat: it encodes a policy as governed measures in a Fabric semantic model from a coding agent, then shows Copilot using them. An optional seventh act (about 7 minutes) puts on the creator hat: it repeats the Fabric, Work IQ and Web IQ arc as one Copilot Cowork task and ends with a finished PowerPoint.
 
 The emphasis is Fabric data: five Fabric turns come first, and the other IQs join one at a time. Everything here was rehearsed live on the reference demo tenant; the expected numbers below come from the certified models.
 
@@ -36,6 +36,7 @@ The emphasis is Fabric data: five Fabric turns come first, and the other IQs joi
 4. Sign in to Copilot as a user with access to all regions. Pre-sign a second window as the East-scoped test user for the governance beat.
 5. Keep the Fabric capacity running and warm: run one Fabric-backed prompt 15 minutes before you start. Fabric-backed answers take 40 to 90 seconds.
 6. For Act 6 only, set up the [builder client](#builder-client-act-6).
+7. For Act 7 only, give the demo users Cowork access: in the Microsoft 365 admin center go to **Copilot > Cost management > Configuration**, add an identity spending policy that selects only **Cowork** for the group of demo users, with monthly caps, and bill it to your pay-as-you-go subscription. A spending policy is what grants access; a low cap does not block it. Cowork then appears next to Chat in Copilot, and its Fabric IQ plugin is added by default.
 
 ### The three documents
 
@@ -86,6 +87,7 @@ Use `python build_prompt_deck.py` for a click-to-copy page. Prompts below are ex
 | **4** Close | 2 | Three CFO recommendations, each tagged by source type | One screen |
 | **5** Proof | 3 | `show_dax_trace.py`; the same question as the East-scoped user | DAX under the presenter's identity; East sees only East |
 | **6** Builder hat | 6 | Agent hedges on a reliability review; Copilot CLI adds two governed measures through the authoring MCP; the agent answers from them | West is the only region needing review (8 Sev1 against a threshold of 6) |
+| **7** Creator hat | 7 | One Cowork task: Fabric IQ regional revenue, then the plan and rule from SharePoint, then public context, then a four-slide PowerPoint saved to OneDrive | Same numbers as Acts 1 and 2; a finished deck with a source on every slide |
 
 ## Ground truth
 
@@ -102,6 +104,7 @@ Values from the certified models for FY2027 Q1 (1 July to 30 September 2026), ch
 | Plan vs actual (plan from the document) | Central +7.75%, West +2.34%, East -0.97%, International -9.29%, total +0.39% (+$14,556) |
 | Not rehearsed | If International hit plan, only Central is outside +/-5%. FY2026 Tier 1 services above 5 Sev1: Order Management (6) |
 | Act 6: Sev1 review status, FY2027 Q1 | West 8 `Review required`; Central 5, East 2, International 2 `Within threshold` (threshold 6, policy OPS-REL-101). FY2026 Q4 for comparison: East 11 `Review required` |
+| Act 7: International Bikes, FY2027 Q1 vs FY2026 Q1 | $176,712 vs $196,710 (-10.2%); the other four International categories together +5.6% ($435,580 vs $412,437). Bikes by region: Central +22.2% ($281,332 vs $230,263), West +3.0% ($301,020 vs $292,226), East -0.3% ($336,640 vs $337,758). The plan's 12% Bikes recovery implies about $220K, about $43.6K above actual (about 70% of the $62,708 shortfall) |
 
 Verify any number with a read-only DAX query against the model, for example:
 
@@ -132,5 +135,8 @@ SUMMARIZECOLUMNS(
 - **Act 6 changes a certified model.** Run it on a demo copy of the models, or reset it afterwards. The workspace name in the Act 6 builder prompt is the reference tenant's; replace it with yours.
 - **Act 6 discovery.** Asked by name ("Using the Reliability Review Status measure..."), the agent used the new measure within minutes. Asked without the name, it ignored the measures for at least 25 minutes in one rehearsal (hand-written descriptions) and used them about 12 minutes after creation in another (descriptions that name the Service Reliability Standard). Use the named prompt for the live act.
 - **Act 6 is a preview feature.** The hosted authoring MCP can change; it has no transactions, traces or report-page editing. In Copilot Chat, Copilot already computes ad hoc discount and return rates from raw columns, so choose a change that visibly alters the answer, like this policy rule.
-- **Cowork.** Cowork access comes only from a Copilot spending policy that selects Cowork (Microsoft 365 admin center, Copilot, Cost management). Once enabled, its default Fabric IQ plugin answered a read-only regional revenue question on the certified report in 27 seconds, with numbers that match the model. The plugin is read-only and Cowork has no authoring connector, so Act 6 stays in Copilot CLI. Learn says Fabric IQ in Cowork does not cite the source report; check numbers in the report.
+- **Cowork.** Cowork access comes only from a Copilot spending policy that selects Cowork (Microsoft 365 admin center, Copilot, Cost management). Once enabled, its default Fabric IQ plugin answered a read-only regional revenue question on the certified report in 27 seconds, with numbers that match the model. The plugin is read-only and Cowork has no authoring connector, so Act 6 stays in Copilot CLI. Learn says Fabric IQ in Cowork does not cite the source report; the rehearsal answer named the report and workspace in its text, so check numbers in the report. Web claims do carry clickable citations.
+- **Act 7 cost and timing.** Cowork bills by use (the four rehearsal turns used about 2% of one user's monthly cap). Fabric, Work IQ and web turns took 20 to 40 seconds each; building the deck took about four minutes (it also generates a cover picture and checks its layout several times). Pre-run the task and keep the finished deck, then start the live deck turn and switch to the pre-run one while it works.
+- **Act 7 side effects.** The deck is saved to the user's OneDrive (delete it afterwards); nothing is sent or shared. Cowork reads the mailbox, so it may mention an unsent draft left by an earlier rehearsal; delete rehearsal drafts first. The cover picture is AI-generated and the speaker notes say so.
+- **Act 7 identity.** Only the admin user was exercised. The East-scoped user in Cowork was not verified, and Copilot Chat leaked out-of-scope values on 2026-12-09, so check row-level security before showing it.
 - **Foundry IQ** is not covered; see [what's next](../README.md).
