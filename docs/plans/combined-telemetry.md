@@ -71,7 +71,7 @@ Keep these unless a day-one check (section 7) says otherwise.
 | Record | Where it comes from | Keys used |
 |---|---|---|
 | Evaluation turn | `runevals` output and `turn_timings.json` in `eval_lh` `Files/runs/<run_id>/` | Test user UPN, client start and end, golden question text, `a2a_conversation_id`, `a2a_request_id` |
-| Agent run | `OTelSpans` through the Mirrored Azure Monitor shortcut | `TraceId` (one run), `gen_ai.conversation.id`, `user.id` (Entra object ID), `user.email` (UPN, optional), `gen_ai.input.messages`, span start and duration |
+| Agent run | `OTelSpans` through the Mirrored Azure Monitor shortcut | `TraceId` (one run; derived from the root span's ID when the source value is blank), `gen_ai.conversation.id`, `user.id` (Entra object ID), `user.email` (UPN, optional), `gen_ai.input.messages`, span start and duration |
 | Tool call | `execute_tool` spans in the same trace | Span window, `gen_ai.tool.name`, `gen_ai.tool.type`, `gen_ai.tool.call.arguments`, `gen_ai.tool.call.result` |
 | DAX query | `SemanticModelLogs` in the workspace monitoring Eventhouse | `ExecutingUser`, `Timestamp` (query end) minus `DurationMs`, `EventText`, `ItemName`, `CorrelationId`, `ApplicationContext` |
 
@@ -83,7 +83,7 @@ A candidate run must start inside the turn window, `[turn start − 3 s, turn en
 
 | Rank | `match_method` | Rule | `confidence` | Switched on |
 |---|---|---|---|---|
-| 1 | `conversation_id` | `a2a_conversation_id` equals `gen_ai.conversation.id` | exact | Only after check T6 passes (`UseConversationId = true`) |
+| 1 | `conversation_id` | `a2a_conversation_id` equals `gen_ai.conversation.id` | exact | On by default (`UseConversationId = true`) because check T6 passed in the demo tenant; set it to `false` if T6 fails in yours |
 | 2 | `prompt_user_window` | The normalized golden question appears in the run's input messages, same test user | high | Always |
 | 3 | `prompt_window` | Question appears; the platform reported no user | high | Always |
 | 4 | `user_window` | Same test user, question not visible (redacted or truncated) | medium | Always |
@@ -98,8 +98,8 @@ Two candidates at the best tier, or one run claimed by two turns, gives `ambiguo
 | Rank | `match_method` | Window | `confidence` | Notes |
 |---|---|---|---|---|
 | 1 | `dax_text` | A tool span whose arguments or result contain the same DAX (compared as lowercase letters and digits) | exact | Depends on check T3 |
-| 2 | `tool_window` | `execute_tool` span ± 2 s | high | Both clocks are server-side |
-| 3 | `agent_window` | `invoke_agent` span ± 2 s | medium | No tool span reported |
+| 2 | `tool_window` | `execute_tool` span ± 2 s, where the span's start is estimated from the previous span's stamp (tool spans are instants stamped at completion) | high | Both clocks are server-side |
+| 3 | `agent_window` | `invoke_agent` span ± 2 s | medium | No tool window contains the query |
 | 4 | `turn_window` | Client turn window ± 3 s | medium | No linked trace; the same rule as Trace the Answer |
 
 A query that fits more than one turn is `ambiguous_overlap` and is not attributed.
@@ -151,7 +151,7 @@ Work on a branch named `feat/combined-telemetry`. Follow `AGENTS.md`: synthetic 
 | `deep-dives/trace-the-answer/README.md` | Edit | One paragraph: with agent telemetry configured, turn-to-DAX links can be trace-backed; link to the new module |
 | `deep-dives/production-monitoring/README.md` | Edit | One paragraph: how to query the same telemetry in Fabric next to DAX logs; link to the new module |
 | `docs/architecture/combined-telemetry.png`, `docs/architecture/correlation-model.png` | Add | The two diagrams supplied with this plan |
-| `docs/tested-with.md` | Edit | Add a "Combined telemetry checks (T1–T8)" table, every row "To verify" |
+| `docs/tested-with.md` | Edit | Add a "Combined telemetry checks (T0–T9)" table; rows move from "To verify" to a verified status only after live verification |
 | `docs/reference.md` | Edit | Mention the three new tables beside the optional trace schemas |
 | `CHANGELOG.md` | Edit | An Unreleased "Added" entry |
 | `.gitignore` | Edit | Add `*.deploy.kql` so a copy with real values is never committed |
@@ -190,7 +190,7 @@ Add this file as written. It is a reference implementation: after checks T1 to T
 TelemetryConfig() {
     print
         AgentName = "<agent-name>",      // gen_ai.agent.name of the Contoso declarative agent (check T1)
-        UseConversationId = false,       // set to true only after check T6 passes
+        UseConversationId = true,        // check T6 passed in the MCAPS DEV demo tenant (runevals a2a_conversation_id = gen_ai.conversation.id); set to false if T6 fails in yours
         ClockSkew = 3s,                  // client turn window padding, same default as Trace the Answer
         ServerPad = 2s,                  // span window padding for SemanticModelLogs (both server clocks)
         DecoyModel = "Sales Sandbox"     // the uncertified trap model
@@ -226,8 +226,22 @@ AgentSpans(lookback: timespan = 1d) {
         SpanEndUtc = todatetime(column_ifexists("EndTime", datetime(null)))
     | extend EndUtc = coalesce(SpanEndUtc, StartUtc + totimespan(SpanDurationMs * 1ms))
     | extend DurationMs = coalesce(SpanDurationMs, todouble(datetime_diff("millisecond", EndUtc, StartUtc)))
+    // Agent 365 spans arrive with an empty TraceId. Children carry the root span's ID as ParentSpanId,
+    // so the root span ID is the run key whenever TraceId is blank.
+    | extend
+        RawSpanId = tostring(column_ifexists("SpanId", "")),
+        RawParentId = tostring(column_ifexists("ParentSpanId", "")),
+        RawTraceId = tostring(column_ifexists("TraceId", ""))
+    | extend TraceKey = iff(isnotempty(RawTraceId), RawTraceId, iff(isempty(RawParentId), RawSpanId, RawParentId))
+    // Chat and tool spans are instants stamped when the call completes (duration 0). Runs are sequential, so each
+    // one is estimated to have started when the previous span in the same run was stamped. Reported durations win.
+    | sort by TraceKey asc, StartUtc asc, RawSpanId asc
+    | extend PrevTraceKey = prev(TraceKey), PrevStampUtc = prev(StartUtc)
+    | extend IsInstant = Operation in ("chat", "execute_tool") and EndUtc <= StartUtc and PrevTraceKey == TraceKey and isnotnull(PrevStampUtc)
+    | extend StartUtc = iff(IsInstant, PrevStampUtc, StartUtc)
+    | extend DurationMs = iff(IsInstant, todouble(datetime_diff("millisecond", EndUtc, StartUtc)), DurationMs)
     | project
-        TraceId, SpanId, ParentSpanId, SpanName = Name, Operation, StartUtc, EndUtc, DurationMs, AgentName,
+        TraceId = TraceKey, SpanId = RawSpanId, ParentSpanId = RawParentId, SpanName = Name, Operation, StartUtc, EndUtc, DurationMs, AgentName,
         ConversationId = tostring(A["gen_ai.conversation.id"]),
         SessionId = tostring(A["microsoft.session.id"]),
         CorrelationId = tostring(A["correlation.id"]),
@@ -701,8 +715,11 @@ Run these steps in order; each ends with a check. Steps that create or change Az
 In the Microsoft 365 admin center, as a Global Administrator: **Agents** → **Settings** → **Agent activity sync** → **Set up storage**.
 
 1. Paste the Traces endpoint and select **Test connection**.
-2. Add the condition **Agent name is** with the Contoso agent's name, so only the evaluation agent syncs.
-3. Save. A tenant can hold up to 10 syncs.
+2. Add the condition **Agent name is**: type the Contoso agent's name, press Enter, and choose the agent's row in the list (the sync stores the agent's catalog ID), so only the evaluation agent syncs.
+3. Tick **Include prompts and responses**. Checks T2 to T4 need the prompts, answers, and tool arguments.
+4. Save. A tenant can hold up to 10 syncs.
+
+If **Set up storage** is disabled or the page cannot load exporters, the tenant needs an Agent 365-capable license (for example Microsoft 365 E7) assigned to its users. In the demo tenant the exporters API returned HTTP 403 until one was assigned, then HTTP 200.
 
 **Check (T0):** Test connection succeeds.
 
@@ -739,16 +756,16 @@ Create an Eventhouse named `eval_telemetry` in the reviewer workspace; its defau
 
 1. In the reviewer workspace: **+ New item** → **Mirrored Azure Monitor**.
 2. New connection: **Azure Monitor**, authentication **Workspace identity** (grant the identity the connection role on the Log Analytics workspace first), or OAuth for a quick demo. The connection's authentication cannot be changed later.
-3. Enter the Log Analytics workspace ID, select `OTelSpans`, `OTelEvents` and `OTelResources`, then review and create. Name it `azmon_agent_telemetry`.
-4. Tables appear about 15 minutes after creation.
+3. Enter the Log Analytics workspace ID, select `OTelSpans` and `OTelResources` (and `OTelEvents` if your agent emits events), then review and create. Name it `azmon_agent_telemetry`.
+4. Tables appear about 15 minutes after creation **when data already flows**. If the item was created before the first spans arrived, or the tables do not appear, call **Refresh Catalog Metadata** (`POST /v1/workspaces/{workspaceId}/mirroredCatalogs/{mirroredCatalogId}/refreshCatalogMetadata`) and read `GET .../mirroringStatus` and `GET .../tablesMirroringStatus`. In the demo tenant an item created before any data existed kept its creation-time `lastSyncDateTime` and listed no tables for 55 minutes of continuous traffic; one refresh call made `OTelSpans`, `OTelResources`, and `Usage` appear within a minute.
 
 The `azmon-mirroredcatalogs-operations-cli` skill can drive steps 7 and 8; creating an OAuth connection stays a portal step.
 
-**Check:** the item lists the three tables.
+**Check:** `tablesMirroringStatus` lists the tables as `Running`, and OneLake shows `Tables/dbo/<table>` folders for them. `OTelEvents` exists only when events are emitted; the functions do not use it.
 
 ### Step 8. Add the tables to `eval_telemetry` as shortcuts
 
-1. From the mirrored item, add the mirrored data to an existing Eventhouse: choose `eval_telemetry` and the three tables. Keep the exact source table names.
+1. From the mirrored item, add the mirrored data to an existing Eventhouse: choose `eval_telemetry` and the tables. Keep the exact source table names. Scripted equivalent: `.create-or-alter external table OTelSpans kind=delta (h@'abfss://<workspace-id>@onelake.dfs.fabric.microsoft.com/<mirrored-item-id>/Tables/dbo/OTelSpans;impersonate')`, repeated for each table, with query acceleration left off.
 2. In a KQL queryset on `eval_telemetry`:
 
    ```kusto
@@ -758,13 +775,13 @@ The `azmon-mirroredcatalogs-operations-cli` skill can drive steps 7 and 8; creat
 
    Do not start with a count; `take 1` is enough to prove access.
 
-**Check:** three external tables, and `take 1` returns a row.
+**Check:** the external tables exist, and `take 1` returns a row.
 
 ### Step 9. Deploy the KQL functions and run the day-one checks
 
 1. Copy `deep-dives/combined-telemetry/eval_telemetry.kql` to `eval_telemetry.deploy.kql` (ignored by Git) and replace the placeholders. Get the object IDs with `az ad user show --id <test-user-upn> --query id -o tsv`; take the agent name from check T1.
 2. Run each `.create-or-alter function` command in a KQL queryset on `eval_telemetry`, or ask the `eventhouse-cli` skill to run the file.
-3. Run `day-one-checks.kql` and record the outcomes in `docs/tested-with.md`. Switch `UseConversationId` to true only if T6 passes.
+3. Run `day-one-checks.kql` and record the outcomes in `docs/tested-with.md`. `UseConversationId` ships as `true` because T6 passed in the demo tenant; set it to `false` if T6 fails in yours.
 
 **Check:** `AgentRuns(2h) | take 5` returns your smoke-test runs with a user.
 
@@ -810,19 +827,20 @@ npx rayfin up
 - Keep Log Analytics retention short for demo data. Purging needs both the Log Analytics purge API and the Lake data purge API.
 - Application Insights ingestion for a few hundred test turns is small; Fabric bills only the capacity used to query the mirrored data.
 
-## 7. Day-one checks (T0 to T8)
+## 7. Day-one checks (T0 to T9)
 
 | ID | Question | How | Pass looks like | If it fails |
 |---|---|---|---|---|
 | T0 | Can Agent 365 reach the endpoint? | Test connection (step 3) | Success | Recheck the role assignment; for another tenant, confirm the export is supported before continuing |
-| T1 | Do declarative-agent runs arrive, and do Copilot Chat turns? | `day-one-checks.kql` T1 | `invoke_agent` rows for the Contoso agent; no Chat rows expected | No agent rows: stop; the deep dive falls back to Trace the Answer. Chat rows: allow `chat` in `target_filter` |
+| T1 | Do declarative-agent runs arrive, and do Copilot Chat turns? | `day-one-checks.kql` T1 | `invoke_agent` rows for the Contoso agent (`Runs` counts root spans; a blank `TraceId` is normal); no Chat rows expected | No agent rows: stop; the deep dive falls back to Trace the Answer. Chat rows: allow `chat` in `target_filter` |
 | T2 | Are prompts and answers complete? | T2 | The golden question is visible; the answer matches `runevals` | Redacted or truncated: prompt tiers stop matching and links fall to `user_window`; note it in the README |
 | T3 | Is there a tool span for the Fabric call, with useful arguments? | T3 | `execute_tool` spans; arguments hold the question or the DAX | No tool span: DAX links use `agent_window`; no DAX in arguments: `dax_text` never fires |
 | T4 | Which user identity is reported? | T4 | `user.id` (object ID) and ideally `user.email` | Neither: links fall to `window_only`; keep one turn in flight at a time |
 | T5 | Do Copilot-originated DAX queries carry a request or conversation ID? | T5 | An ID that also appears in a span attribute | None found (expected today): keep window tiers |
-| T6 | Does `a2a_conversation_id` equal `gen_ai.conversation.id`? | T6 | Matching rows | Leave `UseConversationId = false` |
+| T6 | Does `a2a_conversation_id` equal `gen_ai.conversation.id`? | T6 | Matching rows | Set `UseConversationId = false` |
 | T7 | How long does each hop take? | T7, right after a turn | Minutes for both sources | Raise `delay_minutes` and `pending_minutes` |
 | T8 | Is the mirrored schema as expected, and is the cross-Eventhouse query allowed? | T8 | `Attributes` present; `DaxLogs()` returns a row | Adjust `AgentSpans()` to the schema; share the monitoring database with the loader's identity |
+| T9 | Which method links each DAX query to an agent run? | T9 | `tool_window` and `agent_window` rows (`dax_text` only if a tool passes DAX text) | Only `turn_window` rows: no run linked; check T1 to T4 first |
 
 ## 8. Acceptance walkthrough
 
@@ -890,14 +908,15 @@ Manual probes, run once in the demo tenant. Record the outcomes in the pull requ
 
 ```kusto
 // day-one-checks.kql — run in the eval_telemetry KQL database after a Q12 agent smoke run.
-// Record each outcome in docs/tested-with.md (Combined telemetry checks T1-T8).
+// Record each outcome in docs/tested-with.md (Combined telemetry checks T1-T9).
 
 // T1 - Does the Contoso declarative agent appear, with which operations and channel?
 //      Also look for Copilot Chat turns (expected: none).
+//      Runs counts root spans, because Agent 365 spans arrive with an empty TraceId (TracesWithId shows how many have one).
 external_table("OTelSpans")
 | where TimeGenerated > ago(2h)
 | extend A = todynamic(Attributes), R = todynamic(column_ifexists("ResourceAttributes", dynamic(null)))
-| summarize Spans = count(), Runs = dcount(TraceId)
+| summarize Spans = count(), Runs = countif(isempty(ParentSpanId)), TracesWithId = countif(isnotempty(TraceId))
     by Agent = coalesce(tostring(A["gen_ai.agent.name"]), tostring(R["service.name"])),
        Operation = tostring(A["gen_ai.operation.name"]),
        Channel = tostring(A["microsoft.channel.name"])
@@ -941,4 +960,9 @@ TelemetryLag()
 // T8 - Schema of the mirrored table, and cross-Eventhouse access to SemanticModelLogs
 external_table("OTelSpans") | getschema
 DaxLogs() | take 1
+
+// T9 - Which method links each DAX query to an agent run? Tool spans are instants stamped at completion
+//      (AgentSpans estimates their start), so expect tool_window and agent_window, and dax_text only if a tool passes DAX text.
+TraceDaxLinks(2h)
+| summarize Queries = count() by Method, Confidence, DaxStatus
 ```

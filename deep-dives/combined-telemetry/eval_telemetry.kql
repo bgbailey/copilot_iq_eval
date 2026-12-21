@@ -12,7 +12,7 @@
 TelemetryConfig() {
     print
         AgentName = "<agent-name>",      // gen_ai.agent.name of the Contoso declarative agent (check T1)
-        UseConversationId = false,       // set to true only after check T6 passes
+        UseConversationId = true,        // check T6 passed in the MCAPS DEV demo tenant (runevals a2a_conversation_id = gen_ai.conversation.id); set to false if T6 fails in yours
         ClockSkew = 3s,                  // client turn window padding, same default as Trace the Answer
         ServerPad = 2s,                  // span window padding for SemanticModelLogs (both server clocks)
         DecoyModel = "Sales Sandbox"     // the uncertified trap model
@@ -48,8 +48,22 @@ AgentSpans(lookback: timespan = 1d) {
         SpanEndUtc = todatetime(column_ifexists("EndTime", datetime(null)))
     | extend EndUtc = coalesce(SpanEndUtc, StartUtc + totimespan(SpanDurationMs * 1ms))
     | extend DurationMs = coalesce(SpanDurationMs, todouble(datetime_diff("millisecond", EndUtc, StartUtc)))
+    // Agent 365 spans arrive with an empty TraceId. Children carry the root span's ID as ParentSpanId,
+    // so the root span ID is the run key whenever TraceId is blank.
+    | extend
+        RawSpanId = tostring(column_ifexists("SpanId", "")),
+        RawParentId = tostring(column_ifexists("ParentSpanId", "")),
+        RawTraceId = tostring(column_ifexists("TraceId", ""))
+    | extend TraceKey = iff(isnotempty(RawTraceId), RawTraceId, iff(isempty(RawParentId), RawSpanId, RawParentId))
+    // Chat and tool spans are instants stamped when the call completes (duration 0). Runs are sequential, so each
+    // one is estimated to have started when the previous span in the same run was stamped. Reported durations win.
+    | sort by TraceKey asc, StartUtc asc, RawSpanId asc
+    | extend PrevTraceKey = prev(TraceKey), PrevStampUtc = prev(StartUtc)
+    | extend IsInstant = Operation in ("chat", "execute_tool") and EndUtc <= StartUtc and PrevTraceKey == TraceKey and isnotnull(PrevStampUtc)
+    | extend StartUtc = iff(IsInstant, PrevStampUtc, StartUtc)
+    | extend DurationMs = iff(IsInstant, todouble(datetime_diff("millisecond", EndUtc, StartUtc)), DurationMs)
     | project
-        TraceId, SpanId, ParentSpanId, SpanName = Name, Operation, StartUtc, EndUtc, DurationMs, AgentName,
+        TraceId = TraceKey, SpanId = RawSpanId, ParentSpanId = RawParentId, SpanName = Name, Operation, StartUtc, EndUtc, DurationMs, AgentName,
         ConversationId = tostring(A["gen_ai.conversation.id"]),
         SessionId = tostring(A["microsoft.session.id"]),
         CorrelationId = tostring(A["correlation.id"]),

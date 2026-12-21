@@ -1,12 +1,13 @@
 // day-one-checks.kql — run in the eval_telemetry KQL database after a Q12 agent smoke run.
-// Record each outcome in docs/tested-with.md (Combined telemetry checks T1-T8).
+// Record each outcome in docs/tested-with.md (Combined telemetry checks T1-T9).
 
 // T1 - Does the Contoso declarative agent appear, with which operations and channel?
 //      Also look for Copilot Chat turns (expected: none).
+//      Runs counts root spans, because Agent 365 spans arrive with an empty TraceId (TracesWithId shows how many have one).
 external_table("OTelSpans")
 | where TimeGenerated > ago(2h)
 | extend A = todynamic(Attributes), R = todynamic(column_ifexists("ResourceAttributes", dynamic(null)))
-| summarize Spans = count(), Runs = dcount(TraceId)
+| summarize Spans = count(), Runs = countif(isempty(ParentSpanId)), TracesWithId = countif(isnotempty(TraceId))
     by Agent = coalesce(tostring(A["gen_ai.agent.name"]), tostring(R["service.name"])),
        Operation = tostring(A["gen_ai.operation.name"]),
        Channel = tostring(A["microsoft.channel.name"])
@@ -50,3 +51,8 @@ TelemetryLag()
 // T8 - Schema of the mirrored table, and cross-Eventhouse access to SemanticModelLogs
 external_table("OTelSpans") | getschema
 DaxLogs() | take 1
+
+// T9 - Which method links each DAX query to an agent run? Tool spans are instants stamped at completion
+//      (AgentSpans estimates their start), so expect tool_window and agent_window, and dax_text only if a tool passes DAX text.
+TraceDaxLinks(2h)
+| summarize Queries = count() by Method, Confidence, DaxStatus
