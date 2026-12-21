@@ -1,0 +1,167 @@
+{
+  "title": "Microsoft IQ demo: Fabric IQ + Work IQ + Web IQ in Microsoft 365 Copilot",
+  "acts": [
+    {
+      "id": "0",
+      "name": "Open: three IQs, one switch",
+      "minutes": 4,
+      "where": "Copilot Chat",
+      "steps": [
+        {
+          "id": "0.1",
+          "label": "Web IQ alone",
+          "setup": "Turn the Work IQ switch OFF for this chat only (it defaults back to ON in a new chat).",
+          "prompt": "What is Microsoft Fabric IQ, and what are its main capabilities? Cite public sources.",
+          "expect": ["Public definition with citations to microsoft.com and learn.microsoft.com", "Nothing about Contoso: public knowledge does not know your business"],
+          "say": "This is the web alone. Now watch what changes when Work IQ and Fabric IQ are in the loop."
+        },
+        {
+          "id": "0.2",
+          "label": "The trap: an open question",
+          "setup": "New chat, Work IQ ON.",
+          "prompt": "What was gross revenue in FY2025?",
+          "expect": ["Chat may cite the uncertified draft note (Sales_Sandbox_Draft_FY2025) instead of a certified model", "It may say it cannot confirm against a live model, and suggest using the agent", "Results vary run to run: have a screenshot ready"],
+          "say": "An open question finds whatever it can. The same question in the governed agent goes to the certified model."
+        }
+      ]
+    },
+    {
+      "id": "1",
+      "name": "Fabric IQ deep dive (one thread, five turns)",
+      "minutes": 9,
+      "where": "Copilot Chat, Work IQ ON, one conversation",
+      "steps": [
+        {
+          "id": "1.1",
+          "label": "Start with a KPI",
+          "prompt": "Using the certified Sales Analytics model, how did gross revenue perform in FY2027 Q1 (July to September 2026) compared with the same quarter last year?",
+          "expect": ["$3,749,555.57 vs $3,502,127.47", "+7.07% year over year", "Power BI citation to the certified model"],
+          "say": "Notice it names the certified model and the fiscal period. Naming the model is what keeps it off lookalike reports."
+        },
+        {
+          "id": "1.2",
+          "label": "Drill by region",
+          "prompt": "Break that down by region. Who is driving the growth and who is lagging?",
+          "expect": ["Central +14.03% ($905,102), about 45% of the growth", "West +7.43%, East +5.39%", "International +0.52% ($612,292), the laggard"],
+          "say": "Look for 'Reasoned for ...s': it plans the query, runs it, then interprets it."
+        },
+        {
+          "id": "1.3",
+          "label": "Find the cause",
+          "prompt": "International is nearly flat. Which category is dragging it down, and which products are behind that?",
+          "expect": ["Bikes -10.17% (-$19,998), the only declining category", "Touring 300 -37.75%, City 200 -24.34%, Mountain 100 -41.21%", "Road bikes up strongly from a small base"],
+          "say": "Two follow-ups, no report building. The model is doing the slicing."
+        },
+        {
+          "id": "1.4",
+          "label": "Cross to another model",
+          "prompt": "Is that also hurting profitability? Pull operating margin by region for the same quarter from the certified Finance model.",
+          "expect": ["International 6.2% (from 8.7%), operating profit -28.4%", "Central 11.5%, East 10.9%, West 9.7%", "It says it cannot yet prove Bikes caused the margin drop and lists what else could"],
+          "say": "A second certified model, same shared regions and dates. And it refuses to overclaim causation."
+        },
+        {
+          "id": "1.5",
+          "label": "Cross to a third model",
+          "prompt": "Now check service health. How many Sev1 incidents did each region have in the same quarter, from the certified Service Operations model?",
+          "expect": ["West 8, Central 5, East 2, International 2 (17 total)", "A combined table of growth, margin and Sev1 by region"],
+          "say": "Three Fabric models, one conversation, shared dimensions. That is Fabric IQ giving Copilot the business context."
+        }
+      ]
+    },
+    {
+      "id": "2",
+      "name": "Work IQ meets Fabric IQ",
+      "minutes": 6,
+      "where": "Same conversation",
+      "steps": [
+        {
+          "id": "2.1",
+          "label": "Plan versus actual",
+          "prompt": "Now compare against our plan. Find the FY2027 Q1 Regional Operating Plan in SharePoint and show actual versus plan gross revenue by region, including the total.",
+          "expect": ["Central +7.75%, West +2.34%, East -0.97%, International -9.29%", "Total +0.39% (+$14,556): the total hides the spread", "It pulls the review notes and the playbook: two regions breach the 5% variance rule and go to the Regional Finance Desk within 2 business days", "International is also under the 8.0% operating margin floor"],
+          "say": "The plan is a Word document in SharePoint. The actuals are in Fabric. The rule is in the playbook. One question joined all three."
+        },
+        {
+          "id": "2.2",
+          "label": "Another policy",
+          "prompt": "Do any regions also trigger our Service Reliability Standard? Check the Sev1 counts against it and tell me who to engage and by when.",
+          "expect": ["West only: 8 Sev1 is more than 6 in a quarter", "OPS-REL-101, Reliability Desk, within 5 business days", "It notices the deadline may already have passed and mentions the separate Tier 1 sponsorship rule"],
+          "say": "A different policy, a different model, the same pattern."
+        },
+        {
+          "id": "2.3",
+          "label": "Take action",
+          "prompt": "Draft the escalation email for International to the right mailbox, with measure-level commentary from the data we have just discussed. Keep it under 150 words.",
+          "expect": ["An Outlook draft (not sent) to the Regional Finance Desk", "-$62,707.52 (-9.29%) vs plan, Bikes -$19,998, operating margin 6.2% below the 8.0% floor", "Delete the draft afterwards"],
+          "say": "From question to a governed action, still not sent: a human decides."
+        }
+      ]
+    },
+    {
+      "id": "3",
+      "name": "Web IQ in context",
+      "minutes": 3,
+      "where": "Same conversation",
+      "steps": [
+        {
+          "id": "3.1",
+          "label": "Outside context, weighted",
+          "prompt": "What is happening in the public bicycle market that could explain softer international demand for bikes? Use public web sources, and tell me how much weight to give them compared with our own data.",
+          "expect": ["Public industry sources with citations (content varies by day)", "It ties the market pattern to our product-level results and to the distributor note", "An evidence hierarchy: certified models and plan very high, public sources medium or low"],
+          "say": "Web IQ adds context, not proof. Copilot ranks its own sources."
+        }
+      ]
+    },
+    {
+      "id": "4",
+      "name": "Close: one screen for the CFO",
+      "minutes": 2,
+      "where": "Same conversation",
+      "steps": [
+        {
+          "id": "4.1",
+          "label": "Synthesis",
+          "prompt": "Pull this together for the CFO as three recommendations. For each, give the number, the source type (certified model, SharePoint document, or public web), and what to do first. Keep it to one screen.",
+          "expect": ["Recover International revenue (-$62.7K, -9.29% vs plan)", "Restore International profitability (6.2% vs 8.0% floor)", "Resolve West reliability exposure (8 Sev1 vs more than 6)", "Each tagged with certified model, SharePoint document, or public web"],
+          "say": "Three IQs, one answer, every claim tagged with where it came from."
+        }
+      ]
+    },
+    {
+      "id": "5",
+      "name": "Proof and governance",
+      "minutes": 3,
+      "where": "Browser tab and a second window",
+      "steps": [
+        {
+          "id": "5.1",
+          "label": "What actually ran in Fabric",
+          "action": "python show_dax_trace.py --user <presenter> --minutes 45 --out dax-trace.html",
+          "expect": ["Dozens of DAX queries against Sales Analytics, Finance and Service Operations", "ExecutingUser is the signed-in presenter, so row-level security applied", "No query against the uncertified Sales Sandbox model"],
+          "say": "Every number above traces to a query on a certified model under my identity."
+        },
+        {
+          "id": "5.2",
+          "label": "Same question, a different person",
+          "action": "In a second pre-signed window as the East-scoped test user, ask the agent 'What was gross revenue in FY2025 in the Sales Analytics report?'",
+          "expect": ["East only: $4,200,000, not the $12,840,000 company total", "Sev1 questions may say access is restricted"],
+          "say": "Row-level security travels with the user through Copilot."
+        }
+      ]
+    }
+  ],
+  "optional": [
+    {
+      "id": "x.1",
+      "label": "What-if (not yet rehearsed)",
+      "prompt": "If International had hit its plan, which regions would still be outside the escalation threshold?",
+      "expect": ["Central only (+7.75%)"]
+    },
+    {
+      "id": "x.2",
+      "label": "Tier 1 sponsorship (not yet rehearsed)",
+      "prompt": "Which Tier 1 services need an executive sponsor under the Service Reliability Standard for FY2026?",
+      "expect": ["Order Management (6 Sev1, more than 5)"]
+    }
+  ]
+}

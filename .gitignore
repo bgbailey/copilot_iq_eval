@@ -39,3 +39,6 @@ deep-dives/reviewer-app/rayfin/.temp/
 Thumbs.db
 .vscode/
 .idea/
+
+samples/contoso/demo_docs/
+deep-dives/microsoft-iq-demo/prompt-deck.html
