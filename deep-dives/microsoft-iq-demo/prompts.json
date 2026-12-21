@@ -1,5 +1,164 @@
 {
   "title": "Microsoft IQ demo: Fabric IQ + Work IQ + Web IQ in Microsoft 365 Copilot",
+  "short": {
+    "name": "Short version (20 minutes): the quarter beat plan, who still needs to act?",
+    "acts": [
+      {
+        "id": "S1",
+        "name": "Open with the decision",
+        "minutes": 2,
+        "where": "No screen, talk only",
+        "steps": [
+          {
+            "id": "S1.1",
+            "label": "Frame the decision",
+            "setup": "Before you share your screen: 15 minutes ahead run S2.1 once to warm the Fabric capacity; open the pre-run Cowork task and its deck; share only the demo window. Click Chat before S2.1 (the home page reopens in whichever mode you used last).",
+            "say": "You already have a data platform. What if a regional leader could use its trusted figures, compare them with the approved plan, and find the required action without leaving Microsoft 365? Let's look at a quarter that appears to be fine.",
+            "expect": ["Set the boundary: Contoso is fictional and the data is synthetic. This shows what happens once governed measures exist in Power BI. It is not a live connection to another platform or a test of its permissions."]
+          }
+        ]
+      },
+      {
+        "id": "S2",
+        "name": "Actuals from Fabric IQ",
+        "minutes": 4,
+        "where": "Copilot Chat, new conversation, Work IQ on",
+        "steps": [
+          {
+            "id": "S2.1",
+            "label": "The number, from the certified model",
+            "setup": "Show the source and fiscal period, not the reasoning timer. The last sentence matters: after a Cowork deck exists in OneDrive, Chat answered from that deck and said it had not queried the model.",
+            "prompt": "Using the certified Sales Analytics model, show FY2027 Q1 (July\u2013September 2026) gross revenue by region and in total versus the same quarter last year. Show dollars and year-over-year change. Identify the source and period. Run a fresh live query against the model, not an existing document or presentation. Read only.",
+            "expect": [
+              "$3,749,555.57 versus $3,502,127.47, up $247,428.10 (7.07%; Chat sometimes rounds to 7.1%)",
+              "Central +14.03% ($905,101.89); International only +0.52% ($612,292.48); East +5.39%; West +7.43%",
+              "Names the certified Sales Analytics model and workspace, and says it ran a fresh live query"
+            ],
+            "say": "Every region grew. Would you sign off on the quarter? We haven't looked at what we promised. If the result differs, open the report and check the period and scope before going on."
+          }
+        ]
+      },
+      {
+        "id": "S3",
+        "name": "Let Work IQ change the decision",
+        "minutes": 4,
+        "where": "Same Chat conversation",
+        "steps": [
+          {
+            "id": "S3.1",
+            "label": "Plan and policy from SharePoint",
+            "setup": "Keep plan variance separate from year-over-year growth. Open the plan and the playbook beside the answer.",
+            "prompt": "Find the approved FY2027 Q1 Regional Operating Plan and the official Commercial Governance Playbook in SharePoint. Compare the actuals above to plan by region and total. Apply the regional escalation rule to plan variance only, in both directions. Cite the sources, identify the owner and deadline, and flag anything you cannot verify. Do not send or create anything.",
+            "expect": [
+              "Central $905,102 vs $840,000, +7.75%, escalate; International $612,292 vs $675,000, -9.29%, escalate",
+              "West +2.34% and East -0.97% within threshold; total +0.39% (+$14,555.57), aggregate only",
+              "FIN-GOV-204: more than 5.0% in either direction, commentary to the Regional Finance Desk within 2 business days; the desk mailbox is in playbook v2",
+              "Flags what it cannot verify: no named submitter, no start date for the two-day clock, whether escalation already happened",
+              "Copilot may offer Friday 2 October 2026 as a conditional date (two business days from quarter end) and says it is unverified. Say the rule, not a date"
+            ],
+            "say": "Ask the room: which operating review today needs someone to reconcile a report with a document and decide who acts?"
+          }
+        ]
+      },
+      {
+        "id": "S4",
+        "name": "What a Fabric creator contributes",
+        "minutes": 4,
+        "where": "Chat, or a saved example. No terminal, no live model edit",
+        "steps": [
+          {
+            "id": "S4.1",
+            "label": "A reusable measure, or the policy comparison",
+            "setup": "Only use the named measure if it is still deployed. After the rehearsal it was removed, and this prompt then behaves as the fallback below.",
+            "prompt": "Using the Reliability Review Status measure in the Service Operations model, which regions need a reliability review in FY2027 Q1? Show the Sev1 count and status by region. If the measure is missing, say so. Read only.",
+            "expect": [
+              "Measure deployed: West 8 Review required; Central 5, East 2, International 2 within threshold",
+              "Measure missing (verified live 2026-12-21): Chat says the measure is missing, lists Sev1 West 8, Central 5, East 2, International 2 (total 17), then applies OPS-REL-101 from the SharePoint reliability standard (more than 6 Sev1 in a region in a quarter, review within 5 business days) and names West, labelled as a policy comparison and not a measure result",
+              "Separate from the finance rule. Optional drill: International Bikes -10.17% year over year; International operating margin 6.2% against an 8.0% floor; they coincide, which is not proof of cause"
+            ],
+            "say": "The analyst defines the rule once in the model. A business user then asks for the result and gets the same answer in every report and agent."
+          }
+        ]
+      },
+      {
+        "id": "S5",
+        "name": "The finished work in Cowork",
+        "minutes": 3,
+        "where": "The pre-run Cowork task, not a blank thread",
+        "steps": [
+          {
+            "id": "S5.1",
+            "label": "Review pack and the check on it",
+            "setup": "Switch to the pre-run task. Flip from the report to the regional variance slide, point to one figure and verify it against the report. Web IQ adds context, not proof of cause. The Power BI read and the creation of a deck are different actions.",
+            "say": "The analyst defines the measure once. A manager can turn it into a review pack, check the evidence and decide what to share."
+          },
+          {
+            "id": "S5.2",
+            "label": "Fallback if the deck is unavailable",
+            "setup": "Use this in the original Chat conversation and label the result a summary.",
+            "prompt": "Give the CFO a one-screen review using only confirmed facts above. Separate actuals, plan, policy and any hypotheses. List the two regional finance actions with owners, relative deadlines and sources. Do not create a file, send or share anything.",
+            "expect": ["Verified live 2026-12-21: a one-screen review in five labelled parts (takeaway, actuals, plan, policy, actions); two actions (Central, International) with 'individual owner not verified; Regional Finance Desk is recipient', 'within 2 business days of the applicable trigger' and a source each; no hypotheses presented as established"]
+          }
+        ]
+      },
+      {
+        "id": "S6",
+        "name": "Close on the upstream-platform question",
+        "minutes": 3,
+        "where": "Talk only",
+        "steps": [
+          {
+            "id": "S6.1",
+            "label": "Keep the upstream platform, govern at the semantic model",
+            "say": "Your lakehouse platform can stay upstream. A Fabric mirrored catalog can expose selected data through shortcuts, and our demo starts at the semantic model. The value is letting people act on an agreed metric and a policy in the tools they use.",
+            "expect": [
+              "Facts to have ready (Microsoft Learn, Azure Databricks mirroring security): Unity Catalog policies and permissions are not mirrored to Fabric; permissions on catalogs, schemas and tables do not carry over, so access is set again with the Fabric permission model; the credential used to create the mirrored-catalog connection is used for all data queries; storage-level access skips row and column filters.",
+              "Ask: for one approved dataset, which access rules have to hold, and what should a restricted user never see?",
+              "Ask: can we pick one KPI, one approved policy and two user profiles, and agree on the right answer and the answer that must be withheld?",
+              "If asked about trust, show a saved evaluation separately. A query log is not proof of row-level security or a trace of a specific chat; do not show raw logs or a restricted live session."
+            ]
+          }
+        ]
+      },
+      {
+        "id": "S7",
+        "name": "Rehearsal only: prepare the Cowork example",
+        "minutes": 0,
+        "where": "A separate Cowork task, before the meeting",
+        "steps": [
+          {
+            "id": "S7.1",
+            "label": "Fabric IQ and the plan, in Cowork",
+            "setup": "Name the report rather than the model. Allow several minutes for the deck at the end, then verify every figure and source before showing it. Rehearsed live 2026-12-21: 26 s, 59 s, 38 s, then the deck.",
+            "prompt": "Using Fabric IQ and the Sales Analytics report, show FY2027 Q1 (July\u2013September 2026) gross revenue by region and in total versus the same quarter last year. Show dollars and year-over-year change. Identify the source and period. Query the report's model; do not rely on existing documents or presentations. Read only.",
+            "expect": ["Same figures as S2.1, and it says it queried the model directly"]
+          },
+          {
+            "id": "S7.2",
+            "label": "The plan and the rule",
+            "prompt": "Find the approved FY2027 Q1 Regional Operating Plan and the official Commercial Governance Playbook in SharePoint. Compare the actuals above to plan by region and total. Apply the regional escalation rule to plan variance only, in both directions. Cite the sources, identify the owner and deadline, and flag anything you cannot verify. Do not send or create anything.",
+            "expect": ["Same table as S3.1. It may also say the plan names no approver or sign-off date, and that two playbook versions carry the same document ID"]
+          },
+          {
+            "id": "S7.3",
+            "label": "Public context, generic searches only",
+            "prompt": "Check International Bikes revenue versus the same quarter last year using the Sales Analytics report. Separately, find public bicycle-market context with links. Use only generic industry terms for web searches, no internal numbers or names. Distinguish evidence from possible explanations. Read only.",
+            "expect": [
+              "International Bikes $176,712.13 vs $196,710.06 (-10.2%); other International categories +5.6%; Bikes by region: Central +22.2%, West +3.0%, East -0.3%",
+              "A product-mix story: Road up, Touring, Mountain and City down; mostly July",
+              "Public sources with links, and possible explanations marked as unconfirmed. The visible web query was generic"
+            ]
+          },
+          {
+            "id": "S7.4",
+            "label": "The deck",
+            "prompt": "Using the figures confirmed in this task, prepare a four-slide PowerPoint for the Regional Finance Desk: quarter versus plan, regional exceptions, International Bikes performance, and actions with public context clearly labelled. Use plain Microsoft-style layouts with no generated imagery. Name the source on each slide, mark hypotheses, and save to my OneDrive only. Do not send or share.",
+            "expect": ["Four slides in plain layouts, a source on each slide, hypotheses marked, saved to OneDrive, nothing sent. Name the file in the prompt if an earlier deck exists, or it may collide"]
+          }
+        ]
+      }
+    ]
+  },
   "acts": [
     {
       "id": "0",

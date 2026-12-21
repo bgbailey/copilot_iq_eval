@@ -15,6 +15,7 @@ header{background:#0f3a6b;color:#fff;padding:14px 24px;position:sticky;top:0;z-i
 header h1{font-size:18px;margin:0}header .sub{font-size:12px;opacity:.85}
 main{max-width:1080px;margin:18px auto;padding:0 18px 60px}
 .act{margin:22px 0 8px;font-size:17px;color:#0f3a6b}.act small{color:#667;font-weight:400}
+.part{margin:34px 0 4px;font-size:22px;color:#0f3a6b;border-bottom:2px solid #0f3a6b}
 .card{background:#fff;border:1px solid #d9e2ec;border-radius:10px;padding:14px 16px;margin:10px 0}
 .id{display:inline-block;background:#0f3a6b;color:#fff;border-radius:6px;padding:1px 8px;font-size:12px;margin-right:8px}
 .label{font-weight:600}.setup{color:#8a5a00;font-size:13px;margin:6px 0}
@@ -46,6 +47,13 @@ def card(step: dict, key: str) -> str:
     return "".join(parts)
 
 
+def render_acts(acts: list[dict], out: list[str]) -> None:
+    for act in acts:
+        out.append(f'<h2 class="act">Act {html.escape(act["id"])}: {html.escape(act["name"])} <small>~{act["minutes"]} min, {html.escape(act["where"])}</small></h2>')
+        for s in act["steps"]:
+            out.append(card(s, "p" + s["id"].replace(".", "_")))
+
+
 def main() -> None:
     here = Path(__file__).parent
     ap = argparse.ArgumentParser()
@@ -55,10 +63,12 @@ def main() -> None:
     data = json.loads(Path(args.src).read_text(encoding="utf-8"))
     out = [f'<!doctype html><meta charset="utf-8"><title>{html.escape(data["title"])}</title><style>{CSS}</style><script>{JS}</script>',
            f'<header><h1>{html.escape(data["title"])}</h1><div class="sub">Click-to-copy prompts, expected results, and talk track</div></header><main>']
-    for act in data["acts"]:
-        out.append(f'<h2 class="act">Act {html.escape(act["id"])}: {html.escape(act["name"])} <small>~{act["minutes"]} min, {html.escape(act["where"])}</small></h2>')
-        for s in act["steps"]:
-            out.append(card(s, "p" + s["id"].replace(".", "_")))
+    short = data.get("short")
+    if short:
+        out.append(f'<h1 class="part">{html.escape(short["name"])}</h1>')
+        render_acts(short["acts"], out)
+        out.append('<h1 class="part">Full version</h1>')
+    render_acts(data["acts"], out)
     out.append('<h2 class="act">Optional <small>not yet rehearsed</small></h2>')
     for s in data.get("optional", []):
         out.append(card(s, "p" + s["id"].replace(".", "_")))

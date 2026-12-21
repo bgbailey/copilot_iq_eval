@@ -74,6 +74,25 @@ The change is additive: two measures on the `Incident` table of `Service Operati
 
 *The total landed on plan (+0.39%), but that hid a Central surge (+7.75% vs plan) and an International miss (-9.29% vs plan, Bikes down, margin under the floor), plus a West reliability breach.*
 
+## 20-minute version
+
+A shorter cut for a business audience, framed as *the quarter beat plan, so who still needs to act?* Its prompts are in [`prompts.json`](prompts.json) under `short` and the click-to-copy deck lists them first. It reuses the Fabric, plan-versus-policy and Cowork steps below and drops the web, builder and proof acts. Rehearsed live on 2026-12-21.
+
+| Min | Part | Where | What it shows |
+|---|---|---|---|
+| 0-2 | S1 Open | Talk | Frame the decision; Contoso is fictional |
+| 2-6 | S2 Fabric IQ | Chat | $3,749,555.57 vs $3,502,127.47 (+7.07%), from a fresh live query of the certified model |
+| 6-10 | S3 Work IQ | Chat, same thread | Plan and policy from SharePoint: Central +7.75% and International -9.29% breach the 5% rule; total +0.39% |
+| 10-14 | S4 Fabric creator | Chat or a saved example | The Sev1 policy as a measure; if the measure is absent, Chat says so and compares the counts with the standard (West only) |
+| 14-17 | S5 Cowork | Pre-run task and deck | The finished review pack; check one figure against the report |
+| 17-20 | S6 Close | Talk | Keep the upstream platform; agree one KPI, one policy and two user profiles |
+
+Three things the rehearsal found, all handled in the prompts:
+
+- **A Cowork deck can become Chat's source.** After a Cowork-built deck was saved to OneDrive, the plain Act 1 question was answered from that deck, with the numbers right but no model query. Ending the prompt with *Run a fresh live query against the model, not an existing document or presentation* made Chat query the certified model and return exact values.
+- **Copilot reopens in the last mode used.** Click **Chat** before the first prompt; the home page may show Cowork ("Start a task").
+- **Cowork may compute a calendar deadline.** The playbook says two business days without saying when the count starts, and Cowork offered a date from quarter end. Say the rule, not a date.
+
 ## Run of show
 
 Use `python build_prompt_deck.py` for a click-to-copy page. Prompts below are exact.
@@ -136,7 +155,7 @@ SUMMARIZECOLUMNS(
 - **Act 6 discovery.** Asked by name ("Using the Reliability Review Status measure..."), the agent used the new measure within minutes. Asked without the name, it ignored the measures for at least 25 minutes in one rehearsal (hand-written descriptions) and used them about 12 minutes after creation in another (descriptions that name the Service Reliability Standard). Use the named prompt for the live act.
 - **Act 6 is a preview feature.** The hosted authoring MCP can change; it has no transactions, traces or report-page editing. In Copilot Chat, Copilot already computes ad hoc discount and return rates from raw columns, so choose a change that visibly alters the answer, like this policy rule.
 - **Cowork.** Cowork access comes only from a Copilot spending policy that selects Cowork (Microsoft 365 admin center, Copilot, Cost management). Once enabled, its default Fabric IQ plugin answered a read-only regional revenue question on the certified report in 27 seconds, with numbers that match the model. The plugin is read-only and Cowork has no authoring connector, so Act 6 stays in Copilot CLI. Learn says Fabric IQ in Cowork does not cite the source report; the rehearsal answer named the report and workspace in its text, so check numbers in the report. Web claims do carry clickable citations.
-- **Act 7 cost and timing.** Cowork bills by use (the four rehearsal turns used about 2% of one user's monthly cap). Fabric, Work IQ and web turns took 20 to 40 seconds each; building the deck took about four minutes (it also generates a cover picture and checks its layout several times). Pre-run the task and keep the finished deck, then start the live deck turn and switch to the pre-run one while it works.
-- **Act 7 side effects.** The deck is saved to the user's OneDrive (delete it afterwards); nothing is sent or shared. Cowork reads the mailbox, so it may mention an unsent draft left by an earlier rehearsal; delete rehearsal drafts first. The cover picture is AI-generated and the speaker notes say so.
+- **Act 7 cost and timing.** Cowork bills by use. A full rehearsal of the four turns including the deck used about 4 to 6% of one user's $100 monthly cap (the credits meter went 100% to 94% for the first run and 93% to 89% for the second). Fabric, Work IQ and web turns took 26 to 60 seconds each; building the deck took about four to seven minutes (the first run also generated a cover picture). Pre-run the task and keep the finished deck, then start the live deck turn and switch to the pre-run one while it works.
+- **Act 7 side effects.** The deck is saved to the user's OneDrive (delete it afterwards); nothing is sent or shared. Cowork reads the mailbox, so it may mention an unsent draft left by an earlier rehearsal; delete rehearsal drafts first. Ask for no generated imagery, or the cover picture is AI-generated (the speaker notes say so). **Saved decks stay searchable:** Chat then cites the deck instead of querying the model, and Cowork says it left the deck out only because the prompt told it to. Delete rehearsal decks before a live run, and keep the "fresh live query" wording in the prompts.
 - **Act 7 identity.** Only the admin user was exercised. The East-scoped user in Cowork was not verified, and Copilot Chat leaked out-of-scope values on 2026-12-09, so check row-level security before showing it.
 - **Foundry IQ** is not covered; see [what's next](../README.md).
