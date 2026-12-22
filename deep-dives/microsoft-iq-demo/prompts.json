@@ -6,7 +6,7 @@
       {
         "id": "S1",
         "name": "Open with the decision",
-        "minutes": 2,
+        "minutes": 1,
         "where": "No screen, talk only",
         "steps": [
           {
@@ -21,9 +21,21 @@
       {
         "id": "S2",
         "name": "Actuals from Fabric IQ",
-        "minutes": 4,
-        "where": "Copilot Chat, new conversation, Work IQ on",
+        "minutes": 5,
+        "where": "Power BI report and model view, then Copilot Chat (new conversation, Work IQ on)",
         "steps": [
+          {
+            "id": "S2.0",
+            "label": "Show the report and the data model before the first question",
+            "setup": "Open the Sales Analytics report and the Sales Analytics model's details page. Choose Open data model once beforehand and keep it in viewing mode.",
+            "action": "Report: set the Fiscal Quarter slicer to FY2027 Q1. Model view: show the Sales table joined to Date, Region, Product and Customer, one measure description, and the two security roles.",
+            "expect": [
+              "Report: Gross Revenue, Units, Orders and Avg Order Value cards, the monthly trend and revenue by region; FY2027 Q1 gross revenue is $3.75M",
+              "Model: a star schema with Direct Lake tables; measures carry plain descriptions, for example Gross Revenue: 'Sales before discounts and returns. Revenue means this measure unless the user says net'; row-level security roles AllRegions and RegionScope",
+              "Finance and Service Operations are two more certified models"
+            ],
+            "say": "This is the report the business already has: $3.75 million, and it looks fine. It can't tell you what we promised or who has to act. Under it is one certified model, with each measure defined once and security built in. Copilot queries this model."
+          },
           {
             "id": "S2.1",
             "label": "The number, from the certified model",
