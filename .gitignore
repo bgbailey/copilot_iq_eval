@@ -32,6 +32,7 @@ venv/
 node_modules/
 deep-dives/reviewer-app/dist/
 deep-dives/reviewer-app/rayfin/.temp/
+deep-dives/microsoft-iq-demo/escalation-tracker/rayfin/.temp/
 *.tsbuildinfo
 
 # OS / editors

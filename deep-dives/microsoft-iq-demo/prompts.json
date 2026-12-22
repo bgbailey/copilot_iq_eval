@@ -130,20 +130,38 @@
       },
       {
         "id": "S5",
-        "name": "The finished work in Cowork",
+        "name": "From review to app",
         "minutes": 3,
-        "where": "The pre-run Cowork task, not a blank thread",
+        "where": "The pre-run Cowork task, then the escalation tracker app",
         "steps": [
           {
             "id": "S5.1",
-            "label": "Review pack and the check on it",
-            "setup": "Switch to the pre-run task. Flip from the report to the regional variance slide, point to one figure and verify it against the report. Web IQ adds context, not proof of cause. The Power BI read and the creation of a deck are different actions.",
-            "say": "The analyst defines the measure once. A manager can turn it into a review pack, check the evidence and decide what to share."
+            "label": "Cowork turns the review into an app brief",
+            "setup": "Switch to the pre-run task, where the brief is the last turn. The prompt below produced it (22 s when rehearsed); paste it only if you want to run it live.",
+            "prompt": "Turn this review into a short app brief for our Fabric team: a tracker the Regional Finance Desk uses for the two escalations. Cover what it shows, what stays live from the Sales Analytics model, what people record and who should see it. Reply here only, in under 200 words. Don't build an app, create files, send or share anything.",
+            "expect": [
+              "A brief: one row per escalation (actual, plan, variance, owner, status), an International Bikes drill-down, figures live from Sales Analytics with model permissions, plan from the approved document, and what people record",
+              "Nothing is built, created or sent"
+            ],
+            "say": "Cowork turns the review into requirements. A Fabric creator hands them to a coding agent, which builds a data app on the certified model."
           },
           {
             "id": "S5.2",
-            "label": "Fallback if the deck is unavailable",
-            "setup": "Use this in the original Chat conversation and label the result a summary.",
+            "label": "The creator's app, on the certified model",
+            "setup": "Open the escalation tracker (Fabric app, built with Rayfin from the brief). Sign in before the meeting in the demo browser; pop-ups must be allowed for the sign-in window.",
+            "action": "Show the four figures and the two flagged regions. Under International, select What moved? Then save a short update to International (owner, status, one line).",
+            "expect": [
+              "Actual $3,749,556, plan $3,735,000, +0.39%, two regions need commentary; International -9.29% and Central +7.75%",
+              "What moved? for International: Bikes -10.17%; by bike line Touring -26.76%, City -24.34%, Mountain -17.85%, Road +72.60%, all queried live",
+              "Central already shows 'Commentary drafted' with who saved it and when; a new International save appears the same way",
+              "The app records updates; it doesn't send anything. Plan targets are copied from the plan document and aren't row-level secured"
+            ],
+            "say": "The review is no longer a one-off deck. The Finance Desk keeps using it: live figures from the same certified measures, each person's own permissions, and a record of who said what."
+          },
+          {
+            "id": "S5.3",
+            "label": "Fallback: the review pack",
+            "setup": "If the app won't load, show the pre-run deck and check one figure against the report. If the deck is unavailable too, use this in the original Chat conversation and label the result a summary.",
             "prompt": "Give the CFO a one-screen review using only confirmed facts above. Separate actuals, plan, policy and any hypotheses. List the two regional finance actions with owners, relative deadlines and sources. Do not create a file, send or share anything.",
             "expect": ["Verified live 2026-12-21: a one-screen review in five labelled parts (takeaway, actuals, plan, policy, actions); two actions (Central, International) with 'individual owner not verified; Regional Finance Desk is recipient', 'within 2 business days of the applicable trigger' and a source each; no hypotheses presented as established"]
           }

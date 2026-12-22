@@ -1,0 +1,35 @@
+id: regional-escalation-tracker
+name: regional-escalation-tracker
+version: 1.0.0
+services:
+  auth:
+    enabled: true
+    fabric:
+      enabled: true
+    allowedRedirectUris:
+      - http://localhost:5173
+  data:
+    enabled: true
+    dialect: mssql
+  staticHosting:
+    enabled: true
+    folder: dist
+    buildCommand: npm run build:fabric
+    indexDocument: index.html
+    assetAccess: protected
+  functions:
+    enabled: false
+  storage:
+    enabled: false
+connectors:
+  # Delegated: every query runs as the signed-in viewer, so row-level security applies.
+  - name: sales
+    type: fabric-semanticmodel
+    config:
+      workspaceId: <model-workspace-id>
+      itemId: <semantic-model-id>
+    auth:
+      type: delegated
+    version: "1"
+    operations:
+      - name: executeQuery

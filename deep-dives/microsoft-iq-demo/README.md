@@ -76,7 +76,7 @@ The change is additive: two measures on the `Incident` table of `Service Operati
 
 ## 20-minute version
 
-A shorter cut for a business audience, framed as *the quarter beat plan, so who still needs to act?* Its prompts are in [`prompts.json`](prompts.json) under `short` and the click-to-copy deck lists them first. It reuses the Fabric, plan-versus-policy, web and Cowork steps below and drops the builder and proof acts. Rehearsed live on 2026-12-21; the web step on 2026-12-22.
+A shorter cut for a business audience, framed as *the quarter beat plan, so who still needs to act?* Its prompts are in [`prompts.json`](prompts.json) under `short` and the click-to-copy deck lists them first. It reuses the Fabric, plan-versus-policy, web and Cowork steps below and drops the builder and proof acts. Rehearsed live on 2026-12-21; the web step and the app on 2026-12-22.
 
 | Min | Part | Where | What it shows |
 |---|---|---|---|
@@ -84,7 +84,7 @@ A shorter cut for a business audience, framed as *the quarter beat plan, so who 
 | 1-6 | S2 Fabric IQ | Report and model view, then Chat | The report (FY2027 Q1: $3.75M) and the certified model (star schema, described measures, security roles); then $3,749,555.57 vs $3,502,127.47 (+7.07%) from a fresh live query |
 | 6-11 | S3 Work IQ + Web IQ | Chat, same thread | Plan and policy from SharePoint: Central +7.75% and International -9.29% breach the 5% rule; total +0.39%. Then public market context for International Bikes (-10.17%), weighted, with the generic web searches on screen |
 | 11-15 | S4 Fabric creator | Saved answer, creator view, agent | Before: the agent guesses West and Central; the creator's plain-English rule becomes two measures; after: the same plain question returns West only, from the model |
-| 15-18 | S5 Cowork | Pre-run task and deck | The finished review pack; check one figure against the report |
+| 15-18 | S5 From review to app | Pre-run Cowork task, then the app | Cowork's brief from the review, then the [escalation tracker](escalation-tracker/README.md) built on the certified model: live figures, a live International drill-down and a saved update |
 | 18-20 | S6 Close | Talk | Keep the upstream platform; agree one KPI, one policy and two user profiles |
 
 Three things the rehearsal found, all handled in the prompts:
