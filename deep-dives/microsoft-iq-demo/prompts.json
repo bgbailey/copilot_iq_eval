@@ -27,8 +27,8 @@
           {
             "id": "S2.0",
             "label": "Show the report and the data model before the first question",
-            "setup": "Open the Sales Analytics report and the Sales Analytics model's details page. Choose Open data model once beforehand and keep it in viewing mode.",
-            "action": "Report: set the Fiscal Quarter slicer to FY2027 Q1. Model view: show the Sales table joined to Date, Region, Product and Customer, one measure description, and the two security roles.",
+            "setup": "Open the Sales Analytics report and the Sales Analytics model's details page. Select Open semantic model once beforehand; it opens in Viewing mode, so leave it there.",
+            "action": "Report: set the Fiscal Quarter slicer to FY2027 Q1. Model: show the Sales table joined to Date, Region, Product and Customer, hover a measure to show its description, then open the Model tab in the Data pane to show the two security roles.",
             "expect": [
               "Report: Gross Revenue, Units, Orders and Avg Order Value cards, the monthly trend and revenue by region; FY2027 Q1 gross revenue is $3.75M",
               "Model: a star schema with Direct Lake tables; measures carry plain descriptions, for example Gross Revenue: 'Sales before discounts and returns. Revenue means this measure unless the user says net'; row-level security roles AllRegions and RegionScope",
