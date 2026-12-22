@@ -64,19 +64,40 @@
         "id": "S4",
         "name": "What a Fabric creator contributes",
         "minutes": 4,
-        "where": "Chat, or a saved example. No terminal, no live model edit",
+        "where": "Creator view (before, request, measure) then the Contoso Commercial Insights agent. No live model edit",
         "steps": [
           {
             "id": "S4.1",
-            "label": "A reusable measure, or the policy comparison",
-            "setup": "The two measures were deployed to the reference model on 2026-12-21 for this demo. A new measure is not visible to Chat or the agent straight away (see the expected results), so re-test it the morning of the demo. If the measure is missing, the prompt behaves as the fallback below.",
-            "prompt": "Using the Reliability Review Status measure in the Service Operations model, which regions need a reliability review in FY2027 Q1? Show the Sev1 count and status by region. If the measure is missing, say so. Read only.",
+            "label": "Before: without the rule in the model, the agent guesses",
+            "setup": "Show a saved answer from before the measures existed. The agent cannot read the policy document.",
+            "action": "Which regions need a reliability review for Sev1 incidents in FY2027 Q1?",
             "expect": [
-              "Measure deployed: West 8 Review required; Central 5, East 2, International 2 within threshold",
-              "Measure missing or not yet visible: Chat says the measure is missing. In one run it then listed the Sev1 counts (West 8, Central 5, East 2, International 2; 17 in total) and applied OPS-REL-101 from the SharePoint reliability standard (more than 6 Sev1 in a region in a quarter, review within 5 business days) to name West, labelled as a policy comparison and not a measure result; in another it returned no counts at all. Either way it does not invent a status",
+              "Saved rehearsal answer: West and Central flagged, and the review threshold could not be verified",
+              "Central is wrong: 5 Sev1 incidents is under the threshold of 6"
+            ]
+          },
+          {
+            "id": "S4.2",
+            "label": "The creator writes the rule once, in plain English",
+            "setup": "Show the recorded builder request and the measure it produced (Act 6 has the builder prompt and terminal setup). Don't edit the live model during the meeting.",
+            "expect": [
+              "Request: more than 6 Sev1 incidents in a region in a fiscal quarter needs a reliability review (OPS-REL-101); add a threshold measure and a status measure with descriptions, then validate with DAX",
+              "Result: Sev1 Review Threshold = 6 and Reliability Review Status, both describing OPS-REL-101; FY2027 Q1 check: West Review required, the other three within threshold"
+            ],
+            "say": "The analyst writes the rule once, in plain English, into the certified model."
+          },
+          {
+            "id": "S4.3",
+            "label": "After: the same plain question gets the governed answer",
+            "setup": "New chat in the Contoso Commercial Insights agent.",
+            "prompt": "Which regions need a reliability review for Sev1 incidents in FY2027 Q1?",
+            "expect": [
+              "West is the only region requiring a review (8 Sev1); Central (5), East (2) and International (2) are within threshold",
+              "Cites the model's Reliability Review Status, without the measure being named (verified 2026-12-22)",
+              "If it names other regions or cannot verify the threshold, the agent has not picked up the model change yet; show the creator view instead",
               "Separate from the finance rule. Optional drill: International Bikes -10.17% year over year; International operating margin 6.2% against an 8.0% floor; they coincide, which is not proof of cause"
             ],
-            "say": "The analyst defines the rule once in the model. A business user then asks for the result and gets the same answer in every report and agent."
+            "say": "Same question, no measure name. The answer now comes from the rule the creator wrote."
           }
         ]
       },

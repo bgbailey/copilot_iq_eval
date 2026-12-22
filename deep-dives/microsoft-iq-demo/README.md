@@ -83,7 +83,7 @@ A shorter cut for a business audience, framed as *the quarter beat plan, so who 
 | 0-2 | S1 Open | Talk | Frame the decision; Contoso is fictional |
 | 2-6 | S2 Fabric IQ | Chat | $3,749,555.57 vs $3,502,127.47 (+7.07%), from a fresh live query of the certified model |
 | 6-10 | S3 Work IQ | Chat, same thread | Plan and policy from SharePoint: Central +7.75% and International -9.29% breach the 5% rule; total +0.39% |
-| 10-14 | S4 Fabric creator | Chat or a saved example | The Sev1 policy as a measure; if the measure is absent, Chat says so and compares the counts with the standard (West only) |
+| 10-14 | S4 Fabric creator | Saved answer, creator view, agent | Before: the agent guesses West and Central; the creator's plain-English rule becomes two measures; after: the same plain question returns West only, from the model |
 | 14-17 | S5 Cowork | Pre-run task and deck | The finished review pack; check one figure against the report |
 | 17-20 | S6 Close | Talk | Keep the upstream platform; agree one KPI, one policy and two user profiles |
 
