@@ -130,40 +130,37 @@
       },
       {
         "id": "S5",
-        "name": "From review to app",
+        "name": "A business person builds the app in Cowork",
         "minutes": 3,
-        "where": "The pre-run Cowork task, then the escalation tracker app",
+        "where": "Copilot Cowork: a new task, and the build you started earlier",
         "steps": [
           {
             "id": "S5.1",
-            "label": "Cowork turns the review into an app brief",
-            "setup": "Switch to the pre-run task, where the brief is the last turn. The prompt below produced it (22 s when rehearsed); paste it only if you want to run it live.",
-            "prompt": "Turn this review into a short app brief for our Fabric team: a tracker the Regional Finance Desk uses for the two escalations. Cover what it shows, what stays live from the Sales Analytics model, what people record and who should see it. Reply here only, in under 200 words. Don't build an app, create files, send or share anything.",
+            "label": "Ask Cowork for the app",
+            "setup": "Start this in a new Cowork task at the beginning of S3, so it builds while you present, and come back to it here. It took several minutes in rehearsal. If it asks 'Allow Cowork to connect to Powerbi?', select Connect. Needs the connector policy change in the README.",
+            "prompt": "Build me an app for the Regional Finance Desk to track FY2027 Q1 plan escalations. Read gross revenue by region live from the Sales Analytics semantic model (workspace ws-demo-copilot-iq-eval-certified) through the Power BI connector, using my permissions, with the read time and a Refresh button. Take plan targets from the approved FY2027 Q1 Regional Operating Plan in SharePoint, flag regions more than 5% from plan, and let me record owner, status and commentary for flagged regions, kept in this browser. Don't publish or share it.",
             "expect": [
-              "A brief: one row per escalation (actual, plan, variance, owner, status), an International Bikes drill-down, figures live from Sales Analytics with model permissions, plan from the approved document, and what people record",
-              "Nothing is built, created or sent"
+              "Cowork finds the model and the approved plan, builds 'Regional Plan Escalations' and shows a preview, unpublished",
+              "If it reports that data policy blocks the Power BI query action, the policy change is missing: show the build from the rehearsal task instead"
             ],
-            "say": "Cowork turns the review into requirements. A Fabric creator hands them to a coding agent, which builds a data app on the certified model."
+            "say": "I'm not a developer. I described what the Finance Desk needs, and Cowork is building it from the certified model and the approved plan."
           },
           {
             "id": "S5.2",
-            "label": "The creator's app, on the certified model",
-            "setup": "Open the escalation tracker (Fabric app, built with Rayfin from the brief). Sign in before the meeting in the demo browser; pop-ups must be allowed for the sign-in window.",
-            "action": "Show the four figures and the two flagged regions. Under International, select What moved? Then save a short update to International (owner, status, one line).",
+            "label": "The app Cowork built, live from the model",
+            "setup": "Open the app preview in the finished task (select the app card to show it side by side).",
+            "action": "Point at the Live badge and read time, select Refresh, then record an owner and one line of commentary for Central and Save. Show the Publish button but don't publish.",
             "expect": [
-              "Actual $3,749,556, plan $3,735,000, +0.39%, two regions need commentary; International -9.29% and Central +7.75%",
-              "What moved? for International: Bikes -10.17%; by bike line Touring -26.76%, City -24.34%, Mountain -17.85%, Road +72.60%, all queried live",
-              "Central already shows 'Commentary drafted' with who saved it and when; a new International save appears the same way",
-              "The app records updates; it doesn't send anything. Plan targets are copied from the plan document and aren't row-level secured"
+              "Live badge: actuals read from the Sales Analytics model, Gross Revenue; total $3,749,555.57 vs $3,735,000 (+0.39%); 2 of 4 regions flagged",
+              "Central $905,101.89 (+7.75%) above plan; International $612,292.48 (-9.29%) below; East -0.97% and West +2.34% within",
+              "Plan cites CONTOSO-PLAN-FY27Q1, Approved Plan; entries are stored in this browser only"
             ],
-            "say": "The review is no longer a one-off deck. The Finance Desk keeps using it: live figures from the same certified measures, each person's own permissions, and a record of who said what."
+            "say": "The review is now an app. It reads the same certified measure with my permissions, and the desk records what it's doing about each gap."
           },
           {
             "id": "S5.3",
-            "label": "Fallback: the review pack",
-            "setup": "If the app won't load, show the pre-run deck and check one figure against the report. If the deck is unavailable too, use this in the original Chat conversation and label the result a summary.",
-            "prompt": "Give the CFO a one-screen review using only confirmed facts above. Separate actuals, plan, policy and any hypotheses. List the two regional finance actions with owners, relative deadlines and sources. Do not create a file, send or share anything.",
-            "expect": ["Verified live 2026-12-21: a one-screen review in five labelled parts (takeaway, actuals, plan, policy, actions); two actions (Central, International) with 'individual owner not verified; Regional Finance Desk is recipient', 'within 2 business days of the applicable trigger' and a source each; no hypotheses presented as established"]
+            "label": "Fallback",
+            "setup": "If the Cowork app won't load, show the Rayfin escalation tracker (a Fabric app a creator built from a Cowork brief) or the pre-run review deck."
           }
         ]
       },

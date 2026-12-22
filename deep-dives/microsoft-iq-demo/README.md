@@ -84,7 +84,7 @@ A shorter cut for a business audience, framed as *the quarter beat plan, so who 
 | 1-6 | S2 Fabric IQ | Report and model view, then Chat | The report (FY2027 Q1: $3.75M) and the certified model (star schema, described measures, security roles); then $3,749,555.57 vs $3,502,127.47 (+7.07%) from a fresh live query |
 | 6-11 | S3 Work IQ + Web IQ | Chat, same thread | Plan and policy from SharePoint: Central +7.75% and International -9.29% breach the 5% rule; total +0.39%. Then public market context for International Bikes (-10.17%), weighted, with the generic web searches on screen |
 | 11-15 | S4 Fabric creator | Saved answer, creator view, agent | Before: the agent guesses West and Central; the creator's plain-English rule becomes two measures; after: the same plain question returns West only, from the model |
-| 15-18 | S5 From review to app | Pre-run Cowork task, then the app | Cowork's brief from the review, then the [escalation tracker](escalation-tracker/README.md) built on the certified model: live figures, a live International drill-down and a saved update |
+| 15-18 | S5 Cowork builds the app | New Cowork task (start it at minute 6) | A business person describes the tracker and Cowork builds it, reading revenue live from the model and the targets from the approved plan |
 | 18-20 | S6 Close | Talk | Keep the upstream platform; agree one KPI, one policy and two user profiles |
 
 Three things the rehearsal found, all handled in the prompts:
@@ -92,6 +92,15 @@ Three things the rehearsal found, all handled in the prompts:
 - **A Cowork deck can become Chat's source.** After a Cowork-built deck was saved to OneDrive, the plain Act 1 question was answered from that deck, with the numbers right but no model query. Ending the prompt with *Run a fresh live query against the model, not an existing document or presentation* made Chat query the certified model and return exact values.
 - **Copilot reopens in the last mode used.** Click **Chat** before the first prompt; the home page may show Cowork ("Start a task").
 - **Cowork may compute a calendar deadline.** The playbook says two business days without saying when the count starts, and Cowork offered a date from quarter end. Say the rule, not a date.
+
+### Admin change the Cowork app needs
+
+Apps built in Cowork run on Copilot Managed Runtime, and Microsoft's default connector policy for them blocks the Power BI action that queries a semantic model. Without it, Cowork reports a data policy block and can only build a snapshot. To allow it, an administrator with **Power Platform Administrator** or **Global Administrator** opens the Microsoft 365 admin center, then **Apps** > **Settings** > **Environment groups** > the default group > **Connectors and MCP servers** > **Edit this rule** > **Power BI**, turns on **Run a query against a dataset** only, and saves twice: the actions panel, then the rule, which confirms with **Changes saved**. Check before you do it:
+
+- Editing the rule takes it over from Microsoft, so it stops receiving automatic updates.
+- It applies to apps, flows and agents built in the group's environments, not just this app.
+
+Cowork also says other viewers need at least Viewer on the model's workspace, not only a shared model; that wasn't tested.
 
 ## Run of show
 

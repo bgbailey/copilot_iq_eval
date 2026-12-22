@@ -1,6 +1,6 @@
 # Regional Escalation Tracker (Fabric Apps / Rayfin)
 
-The creator step of the [Microsoft IQ demo](../README.md): the quarter-end review becomes an app that the Regional Finance Desk can keep using.
+A pro-code variant of the [Microsoft IQ demo](../README.md)'s creator step: a Fabric app a creator builds from a Cowork brief, with history in Fabric and a bike-line drill-down. The 20-minute version shows an app built in Cowork itself and keeps this one as a fallback.
 
 - **Actuals are live** from the certified `Sales Analytics` semantic model through the `fabric-semanticmodel` connector with delegated auth, so each viewer's row-level security applies.
 - **Plan targets** are copied from the approved FY2027 Q1 Regional Operating Plan into [`src/lib/escalation.ts`](src/lib/escalation.ts). They aren't row-level secured.
