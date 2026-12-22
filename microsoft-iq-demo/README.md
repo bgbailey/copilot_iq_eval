@@ -6,6 +6,8 @@ A 25-minute, iterative demo that shows what Microsoft IQ means in practice. One 
 - **Work IQ:** documents in SharePoint (an operating plan, a reliability standard, review notes, and the Commercial Governance Playbook).
 - **Web IQ:** Copilot's web grounding for public context.
 
+The core 20-minute presenter script, with the creator experience, is **[DEMO-SCRIPT.md](DEMO-SCRIPT.md)**. This page covers setup and the longer version. It is a presentation demo, separate from this repository's evaluation material.
+
 An optional sixth act (about 6 minutes) puts on the builder hat: it encodes a policy as governed measures in a Fabric semantic model from a coding agent, then shows Copilot using them. An optional seventh act (about 7 minutes) puts on the creator hat: it repeats the Fabric, Work IQ and Web IQ arc as one Copilot Cowork task and ends with a finished PowerPoint.
 
 The emphasis is Fabric data: five Fabric turns come first, and the other IQs join one at a time. Everything here was rehearsed live on the reference demo tenant; the expected numbers below come from the certified models.
@@ -16,16 +18,18 @@ The emphasis is Fabric data: five Fabric turns come first, and the other IQs joi
 
 | File | Purpose |
 |---|---|
+| [`DEMO-SCRIPT.md`](DEMO-SCRIPT.md) | The core 20-minute presenter script, generated from `prompts.json` |
 | [`prompts.json`](prompts.json) | Every prompt, expected result, and talk track (single source of truth) |
-| [`build_prompt_deck.py`](build_prompt_deck.py) | Builds a click-to-copy presenter page from `prompts.json` |
+| [`build_prompt_deck.py`](build_prompt_deck.py) | Builds `DEMO-SCRIPT.md` and a click-to-copy presenter page from `prompts.json` |
+| [`escalation-tracker/`](escalation-tracker/README.md) | Pro-code creator variant: a Fabric app (Rayfin) on the certified model |
 | [`show_dax_trace.py`](show_dax_trace.py) | Proof page: the DAX Copilot ran, per model, as the signed-in user |
 | [`authoring_mcp_bridge.py`](authoring_mcp_bridge.py) | Act 6: stdio bridge that lets Copilot CLI use the hosted Power BI authoring MCP with the Azure CLI profile you choose |
 | [`authoring-mcp.example.json`](authoring-mcp.example.json) | Act 6: MCP server entry to copy and fill in (no secrets) |
-| [`../../samples/contoso/build_demo_docs.py`](../../samples/contoso/build_demo_docs.py) | Builds the three Work IQ documents |
+| [`../samples/contoso/build_demo_docs.py`](../samples/contoso/build_demo_docs.py) | Builds the three Work IQ documents |
 
 ## Setup
 
-1. Deploy the accelerator's certified models, the row-level security roles and the Commercial Governance Playbook (see [Stage 0](../../docs/stage-0-deploy.md)).
+1. Deploy the accelerator's certified models, the row-level security roles and the Commercial Governance Playbook (see [Stage 0](../docs/stage-0-deploy.md)).
 2. Build the three extra SharePoint documents and upload them to their own folder, separate from the playbook folder:
 
    ```powershell
@@ -76,16 +80,7 @@ The change is additive: two measures on the `Incident` table of `Service Operati
 
 ## 20-minute version
 
-A shorter cut for a business audience, framed as *the quarter beat plan, so who still needs to act?* Its prompts are in [`prompts.json`](prompts.json) under `short` and the click-to-copy deck lists them first. It reuses the Fabric, plan-versus-policy, web and Cowork steps below and drops the builder and proof acts. Rehearsed live on 2026-12-21; the web step and the app on 2026-12-22.
-
-| Min | Part | Where | What it shows |
-|---|---|---|---|
-| 0-1 | S1 Open | Talk | Frame the decision; Contoso is fictional |
-| 1-6 | S2 Fabric IQ | Report and model view, then Chat | The report (FY2027 Q1: $3.75M) and the certified model (star schema, described measures, security roles); then $3,749,555.57 vs $3,502,127.47 (+7.07%) from a fresh live query |
-| 6-11 | S3 Work IQ + Web IQ | Chat, same thread | Plan and policy from SharePoint: Central +7.75% and International -9.29% breach the 5% rule; total +0.39%. Then public market context for International Bikes (-10.17%), weighted, with the generic web searches on screen |
-| 11-15 | S4 Fabric creator | Saved answer, creator view, agent | Before: the agent guesses West and Central; the creator's plain-English rule becomes two measures; after: the same plain question returns West only, from the model |
-| 15-18 | S5 Cowork builds the app | New Cowork task (start it at minute 6) | A business person describes the tracker and Cowork builds it, reading revenue live from the model and the targets from the approved plan |
-| 18-20 | S6 Close | Talk | Keep the upstream platform; agree one KPI, one policy and two user profiles |
+A shorter cut for a business audience, framed as *the quarter beat plan, so who still needs to act?* The presenter script is [DEMO-SCRIPT.md](DEMO-SCRIPT.md), generated from the `short` section of [`prompts.json`](prompts.json); run `python build_prompt_deck.py` after editing it. It reuses the Fabric, plan-versus-policy and web steps below, adds the creator experience in Cowork, and drops the proof act. Rehearsed live on 2026-12-21; the web step and the Cowork app on 2026-12-22.
 
 Three things the rehearsal found, all handled in the prompts:
 
@@ -167,4 +162,4 @@ SUMMARIZECOLUMNS(
 - **Act 7 cost and timing.** Cowork bills by use. A full rehearsal of the four turns including the deck used about 4 to 6% of one user's $100 monthly cap (the credits meter went 100% to 94% for the first run and 93% to 89% for the second). Fabric, Work IQ and web turns took 26 to 60 seconds each; building the deck took about four to seven minutes (the first run also generated a cover picture). Pre-run the task and keep the finished deck, then start the live deck turn and switch to the pre-run one while it works.
 - **Act 7 side effects.** The deck is saved to the user's OneDrive (delete it afterwards); nothing is sent or shared. Cowork reads the mailbox, so it may mention an unsent draft left by an earlier rehearsal; delete rehearsal drafts first. Ask for no generated imagery, or the cover picture is AI-generated (the speaker notes say so). **Saved decks stay searchable:** Chat then cites the deck instead of querying the model, and Cowork says it left the deck out only because the prompt told it to. Delete rehearsal decks before a live run, and keep the "fresh live query" wording in the prompts.
 - **Act 7 identity.** Only the admin user was exercised. The East-scoped user in Cowork was not verified, and Copilot Chat leaked out-of-scope values on 2026-12-09, so check row-level security before showing it.
-- **Foundry IQ** is not covered; see [what's next](../README.md).
+- **Foundry IQ** is not covered; see [what's next](../deep-dives/README.md).

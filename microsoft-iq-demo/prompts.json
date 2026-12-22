@@ -2,9 +2,45 @@
   "title": "Microsoft IQ demo: Fabric IQ + Work IQ + Web IQ in Microsoft 365 Copilot",
   "short": {
     "name": "Short version (20 minutes): the quarter beat plan, who still needs to act?",
+    "title": "Microsoft IQ demo script: the quarter beat plan. Who still needs to act?",
+    "intro": [
+      "A 20-minute presentation demo in Microsoft 365 Copilot. Contoso is fictional and all data is synthetic.",
+      "It shows **Fabric IQ** (certified Power BI semantic models), **Work IQ** (the plan and policy in SharePoint) and **Web IQ** (public context), then the **creator experience**: a Fabric creator writes a business rule into the model once, and a business person has Cowork build an app that reads the model live. This is separate from the repository's evaluation material.",
+      "Setup and the longer version are in [README.md](README.md)."
+    ],
+    "before": [
+      "The demo tenant has the three certified models, the Sales Analytics report, the SharePoint plan, playbook and reliability standard, the Contoso Commercial Insights agent and the two OPS-REL-101 measures ([Setup](README.md#setup); Act 6 of the longer version creates the measures).",
+      "An administrator has allowed the Power BI query action for Cowork apps ([admin change](README.md#admin-change-the-cowork-app-needs)). Without it S5 can only build a snapshot.",
+      "The Fabric capacity runs for the whole session. Paused capacity stops the model queries and the app.",
+      "Open: the Sales Analytics report, its semantic model (Open semantic model, Viewing mode), Copilot Chat, the plan and playbook, the agent and a new Cowork task.",
+      "Rehearse once and keep the Chat thread, the Cowork app build and a review deck as fallbacks.",
+      "15 minutes before, run S2.1 once to warm the capacity. Share only the demo window, and click Chat before S2.1."
+    ],
+    "reference": {
+      "columns": ["Region", "FY2027 Q1 actual", "Plan", "Vs plan", "Finance rule"],
+      "rows": [
+        ["Central", "$905,101.89", "$840,000", "+7.75%", "Escalate"],
+        ["International", "$612,292.48", "$675,000", "-9.29%", "Escalate"],
+        ["West", "$1,043,843.74", "$1,020,000", "+2.34%", "Within"],
+        ["East", "$1,188,317.46", "$1,200,000", "-0.97%", "Within"],
+        ["Total", "$3,749,555.57", "$3,735,000", "+0.39%", "Regional rule only"]
+      ],
+      "notes": [
+        "Year over year: total +7.07% ($3,749,555.57 vs $3,502,127.47); Central +14.03%, West +7.43%, East +5.39%, International +0.52%.",
+        "Sev1 incidents: West 8, Central 5, East 2, International 2. OPS-REL-101 requires a review above 6, so only West.",
+        "International Bikes: $176,712.13 vs $196,710.06 (-10.17%)."
+      ]
+    },
+    "fallbacks": [
+      "A Chat answer stalls or differs: open the saved rehearsal thread and say it is a rehearsal.",
+      "Chat answers from an earlier deck instead of the model: keep the 'Run a fresh live query' sentence, and delete rehearsal decks.",
+      "Cowork reports a data policy block: the admin change is missing. Show the rehearsal app build.",
+      "The Cowork app won't load: show the [escalation tracker](escalation-tracker/README.md) or the review deck."
+    ],
     "acts": [
       {
         "id": "S1",
+        "part": "Part 1: ask, with Microsoft IQ in Copilot Chat",
         "name": "Open with the decision",
         "minutes": 1,
         "where": "No screen, talk only",
@@ -12,7 +48,6 @@
           {
             "id": "S1.1",
             "label": "Frame the decision",
-            "setup": "Before you share your screen: 15 minutes ahead run S2.1 once to warm the Fabric capacity; open the pre-run Cowork task and its deck; share only the demo window. Click Chat before S2.1 (the home page reopens in whichever mode you used last).",
             "say": "You already have a data platform. What if a regional leader could use its trusted figures, compare them with the approved plan, and find the required action without leaving Microsoft 365? Let's look at a quarter that appears to be fine.",
             "expect": ["Set the boundary: Contoso is fictional and the data is synthetic. This shows what happens once governed measures exist in Power BI. It is not a live connection to another platform or a test of its permissions."]
           }
@@ -20,6 +55,7 @@
       },
       {
         "id": "S2",
+        "part": "Part 1: ask, with Microsoft IQ in Copilot Chat",
         "name": "Actuals from Fabric IQ",
         "minutes": 5,
         "where": "Power BI report and model view, then Copilot Chat (new conversation, Work IQ on)",
@@ -52,6 +88,7 @@
       },
       {
         "id": "S3",
+        "part": "Part 1: ask, with Microsoft IQ in Copilot Chat",
         "name": "Let Work IQ change the decision, then add Web IQ context",
         "minutes": 5,
         "where": "Same Chat conversation",
@@ -59,7 +96,7 @@
           {
             "id": "S3.1",
             "label": "Plan and policy from SharePoint",
-            "setup": "Keep plan variance separate from year-over-year growth. Open the plan and the playbook beside the answer.",
+            "setup": "First, paste S5.1 into a new Cowork task so the app builds while you present. Keep plan variance separate from year-over-year growth, and open the plan and the playbook beside the answer.",
             "prompt": "Find the approved FY2027 Q1 Regional Operating Plan and the official Commercial Governance Playbook in SharePoint. Compare the actuals above to plan by region and total. Apply the regional escalation rule to plan variance only, in both directions. Cite the sources, identify the owner and deadline, and flag anything you cannot verify. Do not send or create anything.",
             "expect": [
               "Central $905,102 vs $840,000, +7.75%, escalate; International $612,292 vs $675,000, -9.29%, escalate",
@@ -89,15 +126,16 @@
       },
       {
         "id": "S4",
+        "part": "Part 2: create, the creator experience",
         "name": "What a Fabric creator contributes",
         "minutes": 4,
-        "where": "Creator view (before, request, measure) then the Contoso Commercial Insights agent. No live model edit",
+        "where": "A saved 'before' answer and the recorded builder change, then the Contoso Commercial Insights agent. No live model edit",
         "steps": [
           {
             "id": "S4.1",
             "label": "Before: without the rule in the model, the agent guesses",
             "setup": "Show a saved answer from before the measures existed. The agent cannot read the policy document.",
-            "action": "Which regions need a reliability review for Sev1 incidents in FY2027 Q1?",
+            "action": "Show the saved answer to: Which regions need a reliability review for Sev1 incidents in FY2027 Q1?",
             "expect": [
               "Saved rehearsal answer: West and Central flagged, and the review threshold could not be verified",
               "Central is wrong: 5 Sev1 incidents is under the threshold of 6"
@@ -121,7 +159,7 @@
             "expect": [
               "West is the only region requiring a review (8 Sev1); Central (5), East (2) and International (2) are within threshold",
               "Cites the model's Reliability Review Status, without the measure being named (verified 2026-12-22)",
-              "If it names other regions or cannot verify the threshold, the agent has not picked up the model change yet; show the creator view instead",
+              "If it names other regions or cannot verify the threshold, the agent has not picked up the model change yet; show the recorded change instead",
               "Separate from the finance rule. Optional drill: International Bikes -10.17% year over year; International operating margin 6.2% against an 8.0% floor; they coincide, which is not proof of cause"
             ],
             "say": "Same question, no measure name. The answer now comes from the rule the creator wrote."
@@ -130,6 +168,7 @@
       },
       {
         "id": "S5",
+        "part": "Part 2: create, the creator experience",
         "name": "A business person builds the app in Cowork",
         "minutes": 3,
         "where": "Copilot Cowork: a new task, and the build you started earlier",
@@ -166,6 +205,7 @@
       },
       {
         "id": "S6",
+        "part": "Close",
         "name": "Close on the upstream-platform question",
         "minutes": 2,
         "where": "Talk only",

@@ -32,7 +32,7 @@ venv/
 node_modules/
 deep-dives/reviewer-app/dist/
 deep-dives/reviewer-app/rayfin/.temp/
-deep-dives/microsoft-iq-demo/escalation-tracker/rayfin/.temp/
+microsoft-iq-demo/escalation-tracker/rayfin/.temp/
 *.tsbuildinfo
 
 # OS / editors
@@ -42,4 +42,4 @@ Thumbs.db
 .idea/
 
 samples/contoso/demo_docs/
-deep-dives/microsoft-iq-demo/prompt-deck.html
+microsoft-iq-demo/prompt-deck.html

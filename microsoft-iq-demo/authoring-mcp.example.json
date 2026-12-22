@@ -3,7 +3,7 @@
     "powerbi-authoring": {
       "type": "stdio",
       "command": "python",
-      "args": ["deep-dives/microsoft-iq-demo/authoring_mcp_bridge.py"],
+      "args": ["microsoft-iq-demo/authoring_mcp_bridge.py"],
       "env": {
         "AZURE_CONFIG_DIR": "<path to the Azure CLI profile signed in as the demo admin>",
         "EXPECTED_UPN": "<demo admin UPN>",

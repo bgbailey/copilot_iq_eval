@@ -8,7 +8,7 @@ Validates:
 3. Contoso seed data integrity (`samples/contoso/seed_contoso.py --verify`) and zero policy
    giveaway leakage into agent instructions, question prompts, or decoy `.docx` files.
 4. All `.ipynb` notebooks (valid JSON + `ast.parse` on every Python code cell).
-5. All relative Markdown links across README, quickstart, docs, deep-dives, agent, and fabric.
+5. All relative Markdown links across README, quickstart, docs, deep-dives, agent, fabric, and microsoft-iq-demo.
 6. Repo hygiene: zero legacy v1/banned tool strings outside CHANGELOG.md, zero hardcoded tool
    or agent IDs in `evals/`, and zero internal tenant/subscription IDs or personal emails.
 """
@@ -431,7 +431,7 @@ def check_markdown_links(root: Path) -> list[str]:
     readme = root / "README.md"
     if readme.is_file():
         md_files.append(readme)
-    for folder_name in ("quickstart", "docs", "deep-dives", "agent", "fabric"):
+    for folder_name in ("quickstart", "docs", "deep-dives", "agent", "fabric", "microsoft-iq-demo"):
         folder = root / folder_name
         if folder.is_dir():
             for p in sorted(folder.rglob("*.md")):
