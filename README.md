@@ -6,6 +6,8 @@ It works the same way for **Copilot Chat** and for a **declarative agent**, usin
 
 > Community accelerator, provided as-is. Not a Microsoft product. All data is fictional (Contoso).
 
+Presenting rather than evaluating? The [Microsoft IQ demo script](microsoft-iq-demo/DEMO-SCRIPT.md) is a separate 20-minute walkthrough of Fabric IQ, Work IQ, Web IQ and the creator experience, on the same demo assets.
+
 ![The approach](docs/architecture/approach.png)
 
 ## Two ways in

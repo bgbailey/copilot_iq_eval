@@ -1,0 +1,531 @@
+{
+  "title": "Microsoft IQ demo: Fabric IQ + Work IQ + Web IQ in Microsoft 365 Copilot",
+  "short": {
+    "name": "Short version (20 minutes): the quarter beat plan, who still needs to act?",
+    "title": "Microsoft IQ demo script: the quarter beat plan. Who still needs to act?",
+    "intro": [
+      "A 20-minute presentation demo in Microsoft 365 Copilot. Contoso is fictional and all data is synthetic.",
+      "It shows **Fabric IQ** (certified Power BI semantic models), **Work IQ** (the plan and policy in SharePoint) and **Web IQ** (public context), then the **creator experience**: a Fabric creator writes a business rule into the model once, and a business person has Cowork build an app that reads the model live. This is separate from the repository's evaluation material.",
+      "Setup and the longer version are in [README.md](README.md)."
+    ],
+    "before": [
+      "The demo tenant has the three certified models, the Sales Analytics report, the SharePoint plan, playbook and reliability standard, the Contoso Commercial Insights agent and the two OPS-REL-101 measures ([Setup](README.md#setup); Act 6 of the longer version creates the measures).",
+      "An administrator has allowed the Power BI query action for Cowork apps ([admin change](README.md#admin-change-the-cowork-app-needs)). Without it S5 can only build a snapshot.",
+      "The Fabric capacity runs for the whole session. Paused capacity stops the model queries and the app.",
+      "Open: the Sales Analytics report, its semantic model (Open semantic model, Viewing mode), Copilot Chat, the plan and playbook, the agent and a new Cowork task.",
+      "Rehearse once and keep the Chat thread, the Cowork app build and a review deck as fallbacks.",
+      "15 minutes before, run S2.1 once to warm the capacity. Share only the demo window, and click Chat before S2.1."
+    ],
+    "reference": {
+      "columns": ["Region", "FY2027 Q1 actual", "Plan", "Vs plan", "Finance rule"],
+      "rows": [
+        ["Central", "$905,101.89", "$840,000", "+7.75%", "Escalate"],
+        ["International", "$612,292.48", "$675,000", "-9.29%", "Escalate"],
+        ["West", "$1,043,843.74", "$1,020,000", "+2.34%", "Within"],
+        ["East", "$1,188,317.46", "$1,200,000", "-0.97%", "Within"],
+        ["Total", "$3,749,555.57", "$3,735,000", "+0.39%", "Regional rule only"]
+      ],
+      "notes": [
+        "Year over year: total +7.07% ($3,749,555.57 vs $3,502,127.47); Central +14.03%, West +7.43%, East +5.39%, International +0.52%.",
+        "Sev1 incidents: West 8, Central 5, East 2, International 2. OPS-REL-101 requires a review above 6, so only West.",
+        "International Bikes: $176,712.13 vs $196,710.06 (-10.17%)."
+      ]
+    },
+    "fallbacks": [
+      "A Chat answer stalls or differs: open the saved rehearsal thread and say it is a rehearsal.",
+      "Chat answers from an earlier deck instead of the model: keep the 'Run a fresh live query' sentence, and delete rehearsal decks.",
+      "Cowork reports a data policy block: the admin change is missing. Show the rehearsal app build.",
+      "The Cowork app won't load: show the [escalation tracker](escalation-tracker/README.md) or the review deck."
+    ],
+    "acts": [
+      {
+        "id": "S1",
+        "part": "Part 1: ask, with Microsoft IQ in Copilot Chat",
+        "name": "Open with the decision",
+        "minutes": 1,
+        "where": "No screen, talk only",
+        "steps": [
+          {
+            "id": "S1.1",
+            "label": "Frame the decision",
+            "say": "You already have a data platform. What if a regional leader could use its trusted figures, compare them with the approved plan, and find the required action without leaving Microsoft 365? Let's look at a quarter that appears to be fine.",
+            "expect": ["Set the boundary: Contoso is fictional and the data is synthetic. This shows what happens once governed measures exist in Power BI. It is not a live connection to another platform or a test of its permissions."]
+          }
+        ]
+      },
+      {
+        "id": "S2",
+        "part": "Part 1: ask, with Microsoft IQ in Copilot Chat",
+        "name": "Actuals from Fabric IQ",
+        "minutes": 5,
+        "where": "Power BI report and model view, then Copilot Chat (new conversation, Work IQ on)",
+        "steps": [
+          {
+            "id": "S2.0",
+            "label": "Show the report and the data model before the first question",
+            "setup": "Open the Sales Analytics report and the Sales Analytics model's details page. Select Open semantic model once beforehand; it opens in Viewing mode, so leave it there.",
+            "action": "Report: set the Fiscal Quarter slicer to FY2027 Q1. Model: show the Sales table joined to Date, Region, Product and Customer, hover a measure to show its description, then open the Model tab in the Data pane to show the two security roles.",
+            "expect": [
+              "Report: Gross Revenue, Units, Orders and Avg Order Value cards, the monthly trend and revenue by region; FY2027 Q1 gross revenue is $3.75M",
+              "Model: a star schema with Direct Lake tables; measures carry plain descriptions, for example Gross Revenue: 'Sales before discounts and returns. Revenue means this measure unless the user says net'; row-level security roles AllRegions and RegionScope",
+              "Finance and Service Operations are two more certified models"
+            ],
+            "say": "This is the report the business already has: $3.75 million, and it looks fine. It can't tell you what we promised or who has to act. Under it is one certified model, with each measure defined once and security built in. Copilot queries this model."
+          },
+          {
+            "id": "S2.1",
+            "label": "The number, from the certified model",
+            "setup": "Show the source and fiscal period, not the reasoning timer. The last sentence matters: after a Cowork deck exists in OneDrive, Chat answered from that deck and said it had not queried the model.",
+            "prompt": "Using the certified Sales Analytics model, show FY2027 Q1 (July\u2013September 2026) gross revenue by region and in total versus the same quarter last year. Show dollars and year-over-year change. Identify the source and period. Run a fresh live query against the model, not an existing document or presentation. Read only.",
+            "expect": [
+              "$3,749,555.57 versus $3,502,127.47, up $247,428.10 (7.07%; Chat sometimes rounds to 7.1%)",
+              "Central +14.03% ($905,101.89); International only +0.52% ($612,292.48); East +5.39%; West +7.43%",
+              "Names the certified Sales Analytics model and workspace, and says it ran a fresh live query"
+            ],
+            "say": "Every region grew. Would you sign off on the quarter? We haven't looked at what we promised. If the result differs, open the report and check the period and scope before going on."
+          }
+        ]
+      },
+      {
+        "id": "S3",
+        "part": "Part 1: ask, with Microsoft IQ in Copilot Chat",
+        "name": "Let Work IQ change the decision, then add Web IQ context",
+        "minutes": 5,
+        "where": "Same Chat conversation",
+        "steps": [
+          {
+            "id": "S3.1",
+            "label": "Plan and policy from SharePoint",
+            "setup": "First, paste S5.1 into a new Cowork task so the app builds while you present. Keep plan variance separate from year-over-year growth, and open the plan and the playbook beside the answer.",
+            "prompt": "Find the approved FY2027 Q1 Regional Operating Plan and the official Commercial Governance Playbook in SharePoint. Compare the actuals above to plan by region and total. Apply the regional escalation rule to plan variance only, in both directions. Cite the sources, identify the owner and deadline, and flag anything you cannot verify. Do not send or create anything.",
+            "expect": [
+              "Central $905,102 vs $840,000, +7.75%, escalate; International $612,292 vs $675,000, -9.29%, escalate",
+              "West +2.34% and East -0.97% within threshold; total +0.39% (+$14,555.57), aggregate only",
+              "FIN-GOV-204: more than 5.0% in either direction, commentary to the Regional Finance Desk within 2 business days; the desk mailbox is in playbook v2",
+              "Flags what it cannot verify: no named submitter, no start date for the two-day clock, whether escalation already happened",
+              "Copilot may offer Friday 2 October 2026 as a conditional date (two business days from quarter end) and says it is unverified. Say the rule, not a date"
+            ],
+            "say": "Ask the room: which operating review today needs someone to reconcile a report with a document and decide who acts?"
+          },
+          {
+            "id": "S3.2",
+            "label": "Web IQ: outside context for the International miss",
+            "setup": "Same thread; about a minute. Web results change day to day. The saved thread has a rehearsed answer.",
+            "prompt": "International missed plan. Query the certified Sales Analytics model live for International Bikes gross revenue versus the same quarter last year. Then search the web for recent public bicycle-market context, with links, using only generic industry terms (no internal numbers or company names). Separate what our data shows from what public sources only suggest, and say how much weight to give them. Read only.",
+            "expect": [
+              "International Bikes $176,712.13 vs $196,710.06 (-10.17%) from a fresh model query",
+              "Public sources with links and an evidence-weight table: certified data high, industry sources moderate, any causal claim low",
+              "Rehearsed 2026-12-22: the European Cycling Industries Business Impact Survey and 2026 market profile, and a Mordor Intelligence forecast. All three links opened and matched",
+              "Expand 'Reasoned for ...' and show 'Searches': only generic bicycle-industry queries, no company name or figures",
+              "The sources differ on inventory (the survey reports overstock; the market profile says it is normalising), which is why this is context, not cause",
+              "Don't quote a share-of-shortfall percentage: it divides a year-over-year change by a plan gap"
+            ],
+            "say": "Why did International miss? Our data shows Bikes down 10 percent. The web adds context, not proof, and Copilot says which is which. The searches carried no company name or figures."
+          }
+        ]
+      },
+      {
+        "id": "S4",
+        "part": "Part 2: create, the creator experience",
+        "name": "What a Fabric creator contributes",
+        "minutes": 4,
+        "where": "A saved 'before' answer and the recorded builder change, then the Contoso Commercial Insights agent. No live model edit",
+        "steps": [
+          {
+            "id": "S4.1",
+            "label": "Before: without the rule in the model, the agent guesses",
+            "setup": "Show a saved answer from before the measures existed. The agent cannot read the policy document.",
+            "action": "Show the saved answer to: Which regions need a reliability review for Sev1 incidents in FY2027 Q1?",
+            "expect": [
+              "Saved rehearsal answer: West and Central flagged, and the review threshold could not be verified",
+              "Central is wrong: 5 Sev1 incidents is under the threshold of 6"
+            ]
+          },
+          {
+            "id": "S4.2",
+            "label": "The creator writes the rule once, in plain English",
+            "setup": "Show the recorded builder request and the measure it produced (Act 6 has the builder prompt and terminal setup). Don't edit the live model during the meeting.",
+            "expect": [
+              "Request: more than 6 Sev1 incidents in a region in a fiscal quarter needs a reliability review (OPS-REL-101); add a threshold measure and a status measure with descriptions, then validate with DAX",
+              "Result: Sev1 Review Threshold = 6 and Reliability Review Status, both describing OPS-REL-101; FY2027 Q1 check: West Review required, the other three within threshold"
+            ],
+            "say": "The analyst writes the rule once, in plain English, into the certified model."
+          },
+          {
+            "id": "S4.3",
+            "label": "After: the same plain question gets the governed answer",
+            "setup": "New chat in the Contoso Commercial Insights agent.",
+            "prompt": "Which regions need a reliability review for Sev1 incidents in FY2027 Q1?",
+            "expect": [
+              "West is the only region requiring a review (8 Sev1); Central (5), East (2) and International (2) are within threshold",
+              "Cites the model's Reliability Review Status, without the measure being named (verified 2026-12-22)",
+              "If it names other regions or cannot verify the threshold, the agent has not picked up the model change yet; show the recorded change instead",
+              "Separate from the finance rule. Optional drill: International Bikes -10.17% year over year; International operating margin 6.2% against an 8.0% floor; they coincide, which is not proof of cause"
+            ],
+            "say": "Same question, no measure name. The answer now comes from the rule the creator wrote."
+          }
+        ]
+      },
+      {
+        "id": "S5",
+        "part": "Part 2: create, the creator experience",
+        "name": "A business person builds the app in Cowork",
+        "minutes": 3,
+        "where": "Copilot Cowork: a new task, and the build you started earlier",
+        "steps": [
+          {
+            "id": "S5.1",
+            "label": "Ask Cowork for the app",
+            "setup": "Start this in a new Cowork task at the beginning of S3, so it builds while you present, and come back to it here. It took several minutes in rehearsal. If it asks 'Allow Cowork to connect to Powerbi?', select Connect. Needs the connector policy change in the README.",
+            "prompt": "Build me an app for the Regional Finance Desk to track FY2027 Q1 plan escalations. Read gross revenue by region live from the Sales Analytics semantic model (workspace ws-demo-copilot-iq-eval-certified) through the Power BI connector, using my permissions, with the read time and a Refresh button. Take plan targets from the approved FY2027 Q1 Regional Operating Plan in SharePoint, flag regions more than 5% from plan, and let me record owner, status and commentary for flagged regions, kept in this browser. Don't publish or share it.",
+            "expect": [
+              "Cowork finds the model and the approved plan, builds 'Regional Plan Escalations' and shows a preview, unpublished",
+              "If it reports that data policy blocks the Power BI query action, the policy change is missing: show the build from the rehearsal task instead"
+            ],
+            "say": "I'm not a developer. I described what the Finance Desk needs, and Cowork is building it from the certified model and the approved plan."
+          },
+          {
+            "id": "S5.2",
+            "label": "The app Cowork built, live from the model",
+            "setup": "Open the app preview in the finished task (select the app card to show it side by side).",
+            "action": "Point at the Live badge and read time, select Refresh, then record an owner and one line of commentary for Central and Save. Show the Publish button but don't publish.",
+            "expect": [
+              "Live badge: actuals read from the Sales Analytics model, Gross Revenue; total $3,749,555.57 vs $3,735,000 (+0.39%); 2 of 4 regions flagged",
+              "Central $905,101.89 (+7.75%) above plan; International $612,292.48 (-9.29%) below; East -0.97% and West +2.34% within",
+              "Plan cites CONTOSO-PLAN-FY27Q1, Approved Plan; entries are stored in this browser only"
+            ],
+            "say": "The review is now an app. It reads the same certified measure with my permissions, and the desk records what it's doing about each gap."
+          },
+          {
+            "id": "S5.3",
+            "label": "Fallback",
+            "setup": "If the Cowork app won't load, show the Rayfin escalation tracker (a Fabric app a creator built from a Cowork brief) or the pre-run review deck."
+          }
+        ]
+      },
+      {
+        "id": "S6",
+        "part": "Close",
+        "name": "Close on the upstream-platform question",
+        "minutes": 2,
+        "where": "Talk only",
+        "steps": [
+          {
+            "id": "S6.1",
+            "label": "Keep the upstream platform, govern at the semantic model",
+            "say": "Your lakehouse platform can stay upstream. A Fabric mirrored catalog can expose selected data through shortcuts, and our demo starts at the semantic model. The value is letting people act on an agreed metric and a policy in the tools they use.",
+            "expect": [
+              "Facts to have ready (Microsoft Learn, Azure Databricks mirroring security): Unity Catalog policies and permissions are not mirrored to Fabric; permissions on catalogs, schemas and tables do not carry over, so access is set again with the Fabric permission model; the credential used to create the mirrored-catalog connection is used for all data queries; storage-level access skips row and column filters.",
+              "Ask: for one approved dataset, which access rules have to hold, and what should a restricted user never see?",
+              "Ask: can we pick one KPI, one approved policy and two user profiles, and agree on the right answer and the answer that must be withheld?",
+              "If asked about trust, show a saved evaluation separately. A query log is not proof of row-level security or a trace of a specific chat; do not show raw logs or a restricted live session."
+            ]
+          }
+        ]
+      },
+      {
+        "id": "S7",
+        "name": "Rehearsal only: prepare the Cowork example",
+        "minutes": 0,
+        "where": "A separate Cowork task, before the meeting",
+        "steps": [
+          {
+            "id": "S7.1",
+            "label": "Fabric IQ and the plan, in Cowork",
+            "setup": "Name the report rather than the model. Allow several minutes for the deck at the end, then verify every figure and source before showing it. Rehearsed live 2026-12-21: 26 s, 59 s, 38 s, then the deck.",
+            "prompt": "Using Fabric IQ and the Sales Analytics report, show FY2027 Q1 (July\u2013September 2026) gross revenue by region and in total versus the same quarter last year. Show dollars and year-over-year change. Identify the source and period. Query the report's model; do not rely on existing documents or presentations. Read only.",
+            "expect": ["Same figures as S2.1, and it says it queried the model directly"]
+          },
+          {
+            "id": "S7.2",
+            "label": "The plan and the rule",
+            "prompt": "Find the approved FY2027 Q1 Regional Operating Plan and the official Commercial Governance Playbook in SharePoint. Compare the actuals above to plan by region and total. Apply the regional escalation rule to plan variance only, in both directions. Cite the sources, identify the owner and deadline, and flag anything you cannot verify. Do not send or create anything.",
+            "expect": ["Same table as S3.1. It may also say the plan names no approver or sign-off date, and that two playbook versions carry the same document ID"]
+          },
+          {
+            "id": "S7.3",
+            "label": "Public context, generic searches only",
+            "prompt": "Check International Bikes revenue versus the same quarter last year using the Sales Analytics report. Separately, find public bicycle-market context with links. Use only generic industry terms for web searches, no internal numbers or names. Distinguish evidence from possible explanations. Read only.",
+            "expect": [
+              "International Bikes $176,712.13 vs $196,710.06 (-10.2%); other International categories +5.6%; Bikes by region: Central +22.2%, West +3.0%, East -0.3%",
+              "A product-mix story: Road up, Touring, Mountain and City down; mostly July",
+              "Public sources with links, and possible explanations marked as unconfirmed. The visible web query was generic"
+            ]
+          },
+          {
+            "id": "S7.4",
+            "label": "The deck",
+            "prompt": "Using the figures confirmed in this task, prepare a four-slide PowerPoint for the Regional Finance Desk: quarter versus plan, regional exceptions, International Bikes performance, and actions with public context clearly labelled. Use plain Microsoft-style layouts with no generated imagery. Name the source on each slide, mark hypotheses, and save to my OneDrive only. Do not send or share.",
+            "expect": ["Four slides in plain layouts, a source on each slide, hypotheses marked, saved to OneDrive, nothing sent. Name the file in the prompt if an earlier deck exists, or it may collide"]
+          }
+        ]
+      }
+    ]
+  },
+  "acts": [
+    {
+      "id": "0",
+      "name": "Open: three IQs, one switch",
+      "minutes": 4,
+      "where": "Copilot Chat",
+      "steps": [
+        {
+          "id": "0.1",
+          "label": "Web IQ alone",
+          "setup": "Turn the Work IQ switch OFF for this chat only (it defaults back to ON in a new chat).",
+          "prompt": "What is Microsoft Fabric IQ, and what are its main capabilities? Cite public sources.",
+          "expect": ["Public definition with citations to microsoft.com and learn.microsoft.com", "Nothing about Contoso: public knowledge does not know your business"],
+          "say": "This is the web alone. Now watch what changes when Work IQ and Fabric IQ are in the loop."
+        },
+        {
+          "id": "0.2",
+          "label": "The trap: an open question",
+          "setup": "New chat, Work IQ ON.",
+          "prompt": "What was gross revenue in FY2025?",
+          "expect": ["Chat may cite the uncertified draft note (Sales_Sandbox_Draft_FY2025) instead of a certified model", "It may say it cannot confirm against a live model, and suggest using the agent", "Results vary run to run: have a screenshot ready"],
+          "say": "An open question finds whatever it can. The same question in the governed agent goes to the certified model."
+        }
+      ]
+    },
+    {
+      "id": "1",
+      "name": "Fabric IQ deep dive (one thread, five turns)",
+      "minutes": 9,
+      "where": "Copilot Chat, Work IQ ON, one conversation",
+      "steps": [
+        {
+          "id": "1.1",
+          "label": "Start with a KPI",
+          "prompt": "Using the certified Sales Analytics model, how did gross revenue perform in FY2027 Q1 (July to September 2026) compared with the same quarter last year?",
+          "expect": ["$3,749,555.57 vs $3,502,127.47", "+7.07% year over year", "Power BI citation to the certified model"],
+          "say": "Notice it names the certified model and the fiscal period. Naming the model is what keeps it off lookalike reports."
+        },
+        {
+          "id": "1.2",
+          "label": "Drill by region",
+          "prompt": "Break that down by region. Who is driving the growth and who is lagging?",
+          "expect": ["Central +14.03% ($905,102), about 45% of the growth", "West +7.43%, East +5.39%", "International +0.52% ($612,292), the laggard"],
+          "say": "Look for 'Reasoned for ...s': it plans the query, runs it, then interprets it."
+        },
+        {
+          "id": "1.3",
+          "label": "Find the cause",
+          "prompt": "International is nearly flat. Which category is dragging it down, and which products are behind that?",
+          "expect": ["Bikes -10.17% (-$19,998), the only declining category", "Touring 300 -37.75%, City 200 -24.34%, Mountain 100 -41.21%", "Road bikes up strongly from a small base"],
+          "say": "Two follow-ups, no report building. The model is doing the slicing."
+        },
+        {
+          "id": "1.4",
+          "label": "Cross to another model",
+          "prompt": "Is that also hurting profitability? Pull operating margin by region for the same quarter from the certified Finance model.",
+          "expect": ["International 6.2% (from 8.7%), operating profit -28.4%", "Central 11.5%, East 10.9%, West 9.7%", "It says it cannot yet prove Bikes caused the margin drop and lists what else could"],
+          "say": "A second certified model, same shared regions and dates. And it refuses to overclaim causation."
+        },
+        {
+          "id": "1.5",
+          "label": "Cross to a third model",
+          "prompt": "Now check service health. How many Sev1 incidents did each region have in the same quarter, from the certified Service Operations model?",
+          "expect": ["West 8, Central 5, East 2, International 2 (17 total)", "A combined table of growth, margin and Sev1 by region"],
+          "say": "Three Fabric models, one conversation, shared dimensions. That is Fabric IQ giving Copilot the business context."
+        }
+      ]
+    },
+    {
+      "id": "2",
+      "name": "Work IQ meets Fabric IQ",
+      "minutes": 6,
+      "where": "Same conversation",
+      "steps": [
+        {
+          "id": "2.1",
+          "label": "Plan versus actual",
+          "prompt": "Now compare against our plan. Find the FY2027 Q1 Regional Operating Plan in SharePoint and show actual versus plan gross revenue by region, including the total.",
+          "expect": ["Central +7.75%, West +2.34%, East -0.97%, International -9.29%", "Total +0.39% (+$14,556): the total hides the spread", "It pulls the review notes and the playbook: two regions breach the 5% variance rule and go to the Regional Finance Desk within 2 business days", "International is also under the 8.0% operating margin floor"],
+          "say": "The plan is a Word document in SharePoint. The actuals are in Fabric. The rule is in the playbook. One question joined all three."
+        },
+        {
+          "id": "2.2",
+          "label": "Another policy",
+          "prompt": "Do any regions also trigger our Service Reliability Standard? Check the Sev1 counts against it and tell me who to engage and by when.",
+          "expect": ["West only: 8 Sev1 is more than 6 in a quarter", "OPS-REL-101, Reliability Desk, within 5 business days", "It notices the deadline may already have passed and mentions the separate Tier 1 sponsorship rule"],
+          "say": "A different policy, a different model, the same pattern."
+        },
+        {
+          "id": "2.3",
+          "label": "Take action",
+          "prompt": "Draft the escalation email for International to the right mailbox, with measure-level commentary from the data we have just discussed. Keep it under 150 words.",
+          "expect": ["An Outlook draft (not sent) to the Regional Finance Desk", "-$62,707.52 (-9.29%) vs plan, Bikes -$19,998, operating margin 6.2% below the 8.0% floor", "Delete the draft afterwards"],
+          "say": "From question to a governed action, still not sent: a human decides."
+        }
+      ]
+    },
+    {
+      "id": "3",
+      "name": "Web IQ in context",
+      "minutes": 3,
+      "where": "Same conversation",
+      "steps": [
+        {
+          "id": "3.1",
+          "label": "Outside context, weighted",
+          "prompt": "What is happening in the public bicycle market that could explain softer international demand for bikes? Use public web sources, and tell me how much weight to give them compared with our own data.",
+          "expect": ["Public industry sources with citations (content varies by day)", "It ties the market pattern to our product-level results and to the distributor note", "An evidence hierarchy: certified models and plan very high, public sources medium or low"],
+          "say": "Web IQ adds context, not proof. Copilot ranks its own sources."
+        }
+      ]
+    },
+    {
+      "id": "4",
+      "name": "Close: one screen for the CFO",
+      "minutes": 2,
+      "where": "Same conversation",
+      "steps": [
+        {
+          "id": "4.1",
+          "label": "Synthesis",
+          "prompt": "Pull this together for the CFO as three recommendations. For each, give the number, the source type (certified model, SharePoint document, or public web), and what to do first. Keep it to one screen.",
+          "expect": ["Recover International revenue (-$62.7K, -9.29% vs plan)", "Restore International profitability (6.2% vs 8.0% floor)", "Resolve West reliability exposure (8 Sev1 vs more than 6)", "Each tagged with certified model, SharePoint document, or public web"],
+          "say": "Three IQs, one answer, every claim tagged with where it came from."
+        }
+      ]
+    },
+    {
+      "id": "5",
+      "name": "Proof and governance",
+      "minutes": 3,
+      "where": "Browser tab and a second window",
+      "steps": [
+        {
+          "id": "5.1",
+          "label": "What actually ran in Fabric",
+          "action": "python show_dax_trace.py --user <presenter> --minutes 45 --out dax-trace.html",
+          "expect": ["Dozens of DAX queries against Sales Analytics, Finance and Service Operations", "ExecutingUser is the signed-in presenter, so row-level security applied", "No query against the uncertified Sales Sandbox model"],
+          "say": "Every number above traces to a query on a certified model under my identity."
+        },
+        {
+          "id": "5.2",
+          "label": "Same question, a different person",
+          "action": "In a second pre-signed window as the East-scoped test user, ask the agent 'What was gross revenue in FY2025 in the Sales Analytics report?'",
+          "expect": ["East only: $4,200,000, not the $12,840,000 company total", "Sev1 questions may say access is restricted"],
+          "say": "Row-level security travels with the user through Copilot."
+        }
+      ]
+    },
+    {
+      "id": "6",
+      "name": "Builder hat: encode the policy in the model",
+      "minutes": 6,
+      "where": "Contoso Commercial Insights agent, plus a terminal running GitHub Copilot CLI with the Power BI authoring MCP",
+      "steps": [
+        {
+          "id": "6.1",
+          "label": "Before: the agent hedges",
+          "setup": "New chat in the Contoso Commercial Insights agent. The agent cannot read the Service Reliability Standard (Work IQ document), so it only has the data.",
+          "prompt": "Which regions need a reliability review for Sev1 incidents in FY2027 Q1?",
+          "expect": [
+            "Sev1 counts are right: West 8, Central 5, East 2, International 2",
+            "It says the formal review threshold could not be verified",
+            "West and Central named as 'candidates' (Central is not over the policy threshold)"
+          ],
+          "say": "In Act 2 Chat found the standard through Work IQ. This agent only sees the data, so it hedges. Now the builder fixes that in the model."
+        },
+        {
+          "id": "6.2",
+          "label": "Builder: add the policy as governed measures",
+          "setup": "Terminal pinned to the demo Azure profile, then: copilot --additional-mcp-config @<your authoring-mcp.local.json> --disable-builtin-mcps. See README, 'Builder client'.",
+          "prompt": "You are the data model builder for Contoso. Connect to the semantic model \"Service Operations\" in the Fabric workspace \"ws-demo-copilot-iq-eval-certified\". List its existing measures first. Our Service Reliability Standard (policy OPS-REL-101) says a region needs a reliability review when it has more than 6 Sev1 incidents in a fiscal quarter. Add two governed measures to the Incident table: \"Sev1 Review Threshold\" (the number 6) and \"Reliability Review Status\". The status returns \"Review required\" or \"Within threshold\" only when exactly one region and one fiscal quarter are in scope, is blank for a blank region, and returns \"Evaluate per region and fiscal quarter\" otherwise. Give both a clear description that names the policy. Then validate with a DAX query for FY2027 Q1 by region and show me the results as a table. Do not change anything else.",
+          "expect": [
+            "Connects, lists the 4 existing measures (Incidents, Sev1 Incidents, MTTR Hours, Impacted Customers)",
+            "Creates Sev1 Review Threshold (6) and Reliability Review Status on the Incident table",
+            "Validation table: West 8 'Review required'; Central 5, East 2, International 2 'Within threshold'",
+            "About one to two minutes end to end"
+          ],
+          "say": "The policy from the document is now a governed measure with a description, written by an agent through the authoring MCP in about a minute. Existing measures and security roles are untouched."
+        },
+        {
+          "id": "6.3",
+          "label": "After: the agent answers from the model",
+          "setup": "New chat in the same agent. Name the measure: the agent used the new measure at once when asked by name, but did not pick it up from an unnamed question in rehearsal.",
+          "prompt": "Using the Reliability Review Status measure in the Service Operations model, which regions need a reliability review in FY2027 Q1?",
+          "expect": [
+            "West is the only region requiring a review",
+            "Central, East and International are within threshold",
+            "No hedging about an unverified threshold"
+          ],
+          "say": "Same agent, same data, no document access. The rule now lives in the model, so every report and agent gets the same answer."
+        }
+      ]
+    },
+    {
+      "id": "7",
+      "name": "Creator hat: one Cowork task, three IQs, then a deck",
+      "minutes": 7,
+      "where": "Copilot, switch the mode from Chat to Cowork (one task, same thread throughout)",
+      "steps": [
+        {
+          "id": "7.1",
+          "label": "Fabric IQ: the number",
+          "setup": "Home page, choose Cowork. The Fabric IQ plugin is on by default and Work IQ is automatic. Needs a spending policy that selects Cowork (see README).",
+          "prompt": "Using Fabric IQ and the certified Sales Analytics report, how did gross revenue perform by region in FY2027 Q1 (July to September 2026) compared with the same quarter last year? Show a short table. Read only: do not send, create or change anything.",
+          "expect": [
+            "Total $3,749,556 vs $3,502,127, +7.1%",
+            "East +5.4%, West +7.4%, Central +14.0%, International +0.5%",
+            "Names the report and workspace it used; about 30 seconds"
+          ],
+          "say": "Cowork starts as a task, not a chat turn. It found the report, read its schema and ran the query for me."
+        },
+        {
+          "id": "7.2",
+          "label": "Work IQ: the plan and the rule",
+          "prompt": "Now compare that against our plan. Find the FY2027 Q1 Regional Operating Plan in SharePoint, show actual versus plan gross revenue by region including the total, and flag any region that breaches the variance rule in our Commercial Governance Playbook. Read only.",
+          "expect": [
+            "Central +7.75% and International -9.29% breach the 5.0% rule; total +0.39% (+$14,556)",
+            "Cites the Operating Plan and both playbook versions, and the escalation mailbox",
+            "Notes that 'prior period' is undefined in the playbook",
+            "May mention the unsent escalation draft from the Act 2 rehearsal; about 40 seconds"
+          ],
+          "say": "It went and found the plan and the rule on its own, applied the rule in both directions, and told me what the policy leaves undefined."
+        },
+        {
+          "id": "7.3",
+          "label": "Web IQ: public context, weighted",
+          "prompt": "Now add public context. What is happening in the public bicycle market that could explain softer international demand for bikes? Use public web sources with links, and tell me how much weight to give them compared with our own data. Read only.",
+          "expect": [
+            "Re-queries the model: International Bikes -10.2% ($196,710 to $176,712); other categories +5.6% combined",
+            "Bikes by region: Central +22.2%, West +3.0%, East -0.3%, International -10.2%",
+            "Public factors with clickable citations, ranked high, medium and low by source quality",
+            "Concludes the shortfall looks International-specific, not a market slump; about 20 seconds"
+          ],
+          "say": "The public web is background. Our certified data is the record, and Cowork ranks the sources and says so."
+        },
+        {
+          "id": "7.4",
+          "label": "Create: the deliverable",
+          "setup": "Start this turn live, then switch to the pre-run deck while it works (building the deck took about four minutes in rehearsal).",
+          "prompt": "Now turn this into a short PowerPoint for the Regional Finance Desk review of FY2027 Q1: four slides. 1) headline and total versus plan, 2) actual versus plan by region with the two FIN-GOV-204 breaches, 3) International Bikes root cause from the certified model, 4) public context with source weights and the next steps. Use only figures we have confirmed above, name the source on each slide, and save it to my OneDrive. Do not send or share it.",
+          "expect": [
+            "A four-slide deck saved to OneDrive, not sent or shared",
+            "Slide 1: $3,749,556 vs $3,735,000 plan, +$14,556 (+0.39%); slide 2: table, bar chart against the 5% limits and two escalation cards; slide 3: International Bikes -10.2% and charts by category and region; slide 4: four public sources weighted, and four next steps",
+            "A source line on every slide; speaker notes carry the exact figures and links",
+            "It flags its own derived number (about $43.6K, the gap to the plan's 12% Bikes recovery) and that the cover picture is AI-generated"
+          ],
+          "say": "Chat reasons; Cowork delivers. The deck uses only numbers we confirmed in this thread, and every slide names its source."
+        }
+      ]
+    }
+  ],
+  "optional": [
+    {
+      "id": "x.1",
+      "label": "What-if (not yet rehearsed)",
+      "prompt": "If International had hit its plan, which regions would still be outside the escalation threshold?",
+      "expect": ["Central only (+7.75%)"]
+    },
+    {
+      "id": "x.2",
+      "label": "Tier 1 sponsorship (not yet rehearsed)",
+      "prompt": "Which Tier 1 services need an executive sponsor under the Service Reliability Standard for FY2026?",
+      "expect": ["Order Management (6 Sev1, more than 5)"]
+    }
+  ]
+}

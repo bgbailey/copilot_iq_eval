@@ -17,6 +17,8 @@ All tested package and CLI versions are tracked in [docs/tested-with.md](../docs
 | [Bring Your Own Tenant](bring-your-own-tenant/README.md) | Replacing Contoso with your own semantic models, SharePoint policies, least-privileged `Viewer` test users, and golden questions, plus a prompt and judge-token budget calculator. | When you are ready to run this accelerator against your own organization's demo or pre-production tenant. |
 | [Reviewer App](reviewer-app/README.md) | Three-tab Microsoft Fabric Apps (`@microsoft/rayfin`) web app (`Results`, `Telemetry`, and `Review`) reading core and optional combined-telemetry tables in `eval_lh` and saving human sign-offs in Fabric SQL (`ReviewNote`). | When reviewers want an in-Fabric sign-off workflow and per-answer trace waterfalls alongside the one-page Power BI executive scorecard. |
 
+The presentation demo is separate from these evaluation modules: see the [Microsoft IQ demo](../microsoft-iq-demo/README.md).
+
 ## What's Next: Foundry IQ
 
 This accelerator focuses on grounding Microsoft 365 Copilot across Work IQ (SharePoint) and Fabric IQ (certified Power BI semantic models). Teams also ask how Foundry IQ fits into the same evaluation workflow.
