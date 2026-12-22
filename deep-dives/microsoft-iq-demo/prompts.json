@@ -52,8 +52,8 @@
       },
       {
         "id": "S3",
-        "name": "Let Work IQ change the decision",
-        "minutes": 4,
+        "name": "Let Work IQ change the decision, then add Web IQ context",
+        "minutes": 5,
         "where": "Same Chat conversation",
         "steps": [
           {
@@ -69,6 +69,21 @@
               "Copilot may offer Friday 2 October 2026 as a conditional date (two business days from quarter end) and says it is unverified. Say the rule, not a date"
             ],
             "say": "Ask the room: which operating review today needs someone to reconcile a report with a document and decide who acts?"
+          },
+          {
+            "id": "S3.2",
+            "label": "Web IQ: outside context for the International miss",
+            "setup": "Same thread; about a minute. Web results change day to day. The saved thread has a rehearsed answer.",
+            "prompt": "International missed plan. Query the certified Sales Analytics model live for International Bikes gross revenue versus the same quarter last year. Then search the web for recent public bicycle-market context, with links, using only generic industry terms (no internal numbers or company names). Separate what our data shows from what public sources only suggest, and say how much weight to give them. Read only.",
+            "expect": [
+              "International Bikes $176,712.13 vs $196,710.06 (-10.17%) from a fresh model query",
+              "Public sources with links and an evidence-weight table: certified data high, industry sources moderate, any causal claim low",
+              "Rehearsed 2026-12-22: the European Cycling Industries Business Impact Survey and 2026 market profile, and a Mordor Intelligence forecast. All three links opened and matched",
+              "Expand 'Reasoned for ...' and show 'Searches': only generic bicycle-industry queries, no company name or figures",
+              "The sources differ on inventory (the survey reports overstock; the market profile says it is normalising), which is why this is context, not cause",
+              "Don't quote a share-of-shortfall percentage: it divides a year-over-year change by a plan gap"
+            ],
+            "say": "Why did International miss? Our data shows Bikes down 10 percent. The web adds context, not proof, and Copilot says which is which. The searches carried no company name or figures."
           }
         ]
       },
@@ -137,7 +152,7 @@
       {
         "id": "S6",
         "name": "Close on the upstream-platform question",
-        "minutes": 3,
+        "minutes": 2,
         "where": "Talk only",
         "steps": [
           {

@@ -76,16 +76,16 @@ The change is additive: two measures on the `Incident` table of `Service Operati
 
 ## 20-minute version
 
-A shorter cut for a business audience, framed as *the quarter beat plan, so who still needs to act?* Its prompts are in [`prompts.json`](prompts.json) under `short` and the click-to-copy deck lists them first. It reuses the Fabric, plan-versus-policy and Cowork steps below and drops the web, builder and proof acts. Rehearsed live on 2026-12-21.
+A shorter cut for a business audience, framed as *the quarter beat plan, so who still needs to act?* Its prompts are in [`prompts.json`](prompts.json) under `short` and the click-to-copy deck lists them first. It reuses the Fabric, plan-versus-policy, web and Cowork steps below and drops the builder and proof acts. Rehearsed live on 2026-12-21; the web step on 2026-12-22.
 
 | Min | Part | Where | What it shows |
 |---|---|---|---|
 | 0-1 | S1 Open | Talk | Frame the decision; Contoso is fictional |
 | 1-6 | S2 Fabric IQ | Report and model view, then Chat | The report (FY2027 Q1: $3.75M) and the certified model (star schema, described measures, security roles); then $3,749,555.57 vs $3,502,127.47 (+7.07%) from a fresh live query |
-| 6-10 | S3 Work IQ | Chat, same thread | Plan and policy from SharePoint: Central +7.75% and International -9.29% breach the 5% rule; total +0.39% |
-| 10-14 | S4 Fabric creator | Saved answer, creator view, agent | Before: the agent guesses West and Central; the creator's plain-English rule becomes two measures; after: the same plain question returns West only, from the model |
-| 14-17 | S5 Cowork | Pre-run task and deck | The finished review pack; check one figure against the report |
-| 17-20 | S6 Close | Talk | Keep the upstream platform; agree one KPI, one policy and two user profiles |
+| 6-11 | S3 Work IQ + Web IQ | Chat, same thread | Plan and policy from SharePoint: Central +7.75% and International -9.29% breach the 5% rule; total +0.39%. Then public market context for International Bikes (-10.17%), weighted, with the generic web searches on screen |
+| 11-15 | S4 Fabric creator | Saved answer, creator view, agent | Before: the agent guesses West and Central; the creator's plain-English rule becomes two measures; after: the same plain question returns West only, from the model |
+| 15-18 | S5 Cowork | Pre-run task and deck | The finished review pack; check one figure against the report |
+| 18-20 | S6 Close | Talk | Keep the upstream platform; agree one KPI, one policy and two user profiles |
 
 Three things the rehearsal found, all handled in the prompts:
 
